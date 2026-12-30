@@ -1,19 +1,4 @@
 import type { EditLayer } from '@dfs/contracts'
-import type { BoardView } from '../../../shared/codex-panel'
-
-export function changedPanels(
-  before: BoardView | null,
-  after: BoardView,
-  known: ReadonlySet<string>,
-): ReadonlySet<string> {
-  if (!before) return known
-  const versions = new Map(before.panels.map((panel) => [panel.id, panel.version]))
-  return new Set(
-    after.panels
-      .filter((panel) => panel.by === 'agent' && (known.has(panel.id) || versions.get(panel.id) !== panel.version))
-      .map(({ id }) => id),
-  )
-}
 
 export function changedLayers(
   before: readonly EditLayer[] | null,

@@ -6,7 +6,7 @@ import { copyOf } from '@dfs/contracts'
 import { canonicalDir } from '@dfs/contracts/local-console'
 import { callControl, controlTarget } from '../control-socket.ts'
 import { serviceCopy } from '../copy/service.ts'
-import { blockedStart, processAlive, readDataDirLock } from '../data-dir-lock.ts'
+import { activeLock, blockedStart, processAlive, readDataDirLock } from '../data-dir-lock.ts'
 import { type InstallRecord, readInstallRecord, readPackageVersion } from './install.ts'
 import { type LoginItem, LoginItemError, systemdLoginItem } from './login-item.ts'
 import { pointedDir } from './pointer.ts'
@@ -127,8 +127,7 @@ async function verifyInstallation(target: Managed, platform: string, record: Ins
   const initial = await liveBinding(target, platform, record)
   const { state, pid } = initial
   const holder = readDataDirLock(dataDir)
-  if (!self && pid === 0 && (state === 'inactive' || state === 'failed') && !(holder && processAlive(holder.pid)))
-    return
+  if (!self && pid === 0 && (state === 'inactive' || state === 'failed') && !activeLock(dataDir)) return
   if (
     state !== 'active' ||
     !holder ||

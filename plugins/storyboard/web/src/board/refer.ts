@@ -24,7 +24,12 @@ export function referInChat(
 ): Promise<boolean> {
   const first = typeof id === 'string' ? id : id[0]
   if (!first) return Promise.resolve(false)
-  const extra = { source: panelSource(first), showToast: false, ...(cite ? { cite } : {}) }
+  const extra = {
+    source: panelSource(first),
+    refs: (typeof id === 'string' ? [id] : id).map((panel) => ({ kind: 'panel' as const, id: panel })),
+    showToast: false,
+    ...(cite ? { cite } : {}),
+  }
   if (typeof id !== 'string' && id.length > 1) {
     const text = copyOf(refCardAgentText).group(id.join(', '))
     if (text.length > COMPOSE_TEXT_LIMIT) return compose({ ok: false, error: copyOf(handOffCopy).designTooLong })

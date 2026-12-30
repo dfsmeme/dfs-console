@@ -1,17 +1,11 @@
 import {
-  ambientLanguage,
   BOOKMARKS_CHANGED,
   type CitationSource,
   type CiteRef,
   COMPOSE_SENT,
   copyOf,
-  HOST_CONTEXT_CHANGED,
-  type HostContextChanged,
-  type HostMessage,
   type HostResponse,
-  LOCALES,
   MODEL_CONTEXT_SENT,
-  NO_SAFE_AREA_INSETS,
   ProjectId,
   parseViewRequest,
   REVIEW_CHANGED,
@@ -24,11 +18,9 @@ import {
   VIEW_DELEGATE,
   VIEW_OPEN,
   VIEW_OPEN_LINK,
-  VIEW_PARAMS,
   VIEW_PICK_DIRECTORY,
   VIEW_REVIEW,
   VIEW_UPDATE_MODEL_CONTEXT,
-  VIEW_VISIBILITY,
   type ViewBookmarkRequest,
   type ViewBookmarkResult,
   type ViewComposeRequest,
@@ -38,10 +30,8 @@ import {
   type ViewMessageResult,
   type ViewModelContext,
   type ViewOpenRequest,
-  type ViewParams,
   type ViewPickDirectoryResult,
   type ViewReviewRequest,
-  type ViewTheme,
   type ViewUserMessage,
   viewRequestId,
   windowPlugin,
@@ -51,12 +41,12 @@ import { openDirectoryPicker } from './directory-picker'
 import { createProjectForView, refreshProjectList } from './projects'
 import { navigate } from './router'
 import { parseRoute } from './routes'
+import type { ViewPoster } from './view-messages'
 import { tabIdOf, tabRefOf } from './work-panel'
 
 export type ViewMessageHandler = (message: ViewUserMessage) => Promise<ViewMessageResult>
 export type ViewCompose = ViewComposeRequest['params']
 export type ViewComposeHandler = (compose: ViewCompose) => Promise<ViewComposeResult>
-export type ViewPoster = (message: HostMessage) => void
 export type ViewContextHandler = (
   context: ViewModelContext,
   source: string,
@@ -254,57 +244,6 @@ export function registerViewPoster(owner: string, source: string, poster: ViewPo
     if (current?.get(source) !== poster) return
     current.delete(source)
     if (!current.size) viewPosters.delete(owner)
-  }
-}
-
-export function viewParamsMessage(params: ViewParams): HostMessage {
-  return { method: VIEW_PARAMS, params: { params } }
-}
-
-export function visibilityMessage(visible: boolean): HostMessage {
-  return { method: VIEW_VISIBILITY, params: { visible } }
-}
-
-export type HostContext = HostContextChanged['params']
-
-export function hostContext(
-  theme: ViewTheme,
-  wide: boolean,
-  bottomInset = 0,
-  language = ambientLanguage(),
-): HostContext {
-  return {
-    theme,
-    locale: LOCALES[language],
-    layout: wide ? 'desktop' : 'mobile',
-    safeAreaInsets: { ...NO_SAFE_AREA_INSETS, bottom: Math.max(0, Math.round(bottomInset)) },
-  }
-}
-
-function sameContext(a: HostContext, b: HostContext) {
-  return (
-    a.windowBar?.left === b.windowBar?.left &&
-    a.windowBar?.right === b.windowBar?.right &&
-    a.windowBar?.height === b.windowBar?.height &&
-    a.theme === b.theme &&
-    a.locale === b.locale &&
-    a.layout === b.layout &&
-    a.safeAreaInsets?.bottom === b.safeAreaInsets?.bottom
-  )
-}
-
-export function hostContextPoster(post: ViewPoster) {
-  let current: HostContext | null = null
-  const send = () => {
-    if (current) post({ method: HOST_CONTEXT_CHANGED, params: current })
-  }
-  return {
-    update(next: HostContext) {
-      if (current && sameContext(current, next)) return
-      current = next
-      send()
-    },
-    loaded: send,
   }
 }
 

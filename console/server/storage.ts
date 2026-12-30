@@ -57,7 +57,6 @@ export type DirCheck = { ok: true; dir: string; creates: boolean } | { ok: false
 export interface StorageOptions {
   db: Database
   home: string
-  fixedStorage?: boolean
   consoleRepo: string
   plugins: () => LoadedPlugin[]
   projectDirs: () => string[]
@@ -349,7 +348,6 @@ export class Storage {
   }
 
   #checkPlace(input: string): { ok: true; dir: string } | { ok: false; error: string } {
-    if (this.#options.fixedStorage) return { ok: false, error: copyOf(storageCopy).fixedStorage }
     const absolute = absolutePath(input, this.#userHome)
     if (!absolute) return { ok: false, error: NOT_ABSOLUTE() }
     const dir = realpathOrSelf(absolute)

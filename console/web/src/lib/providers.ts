@@ -1,6 +1,8 @@
 import { copyOf } from '@dfs/contracts'
 import { useSyncExternalStore } from 'react'
 import {
+  type ComposerDefaults,
+  type CreateThreadBody,
   type CustomModel,
   PROVIDER_IDS,
   type ProviderId,
@@ -34,6 +36,9 @@ let state: ProvidersState = { response: null, error: null, refreshing: false }
 let stopEvents: (() => void) | null = null
 let loading: Promise<void> | null = null
 let pushed: ProviderStatus[] | null = null
+let savedDefaults: ComposerDefaults | null = null
+let saves = 0
+let lastSaved = 0
 const listeners = new Set<() => void>()
 
 function setState(next: ProvidersState) {
@@ -44,11 +49,20 @@ function setState(next: ProvidersState) {
 function load(refresh: boolean) {
   if (loading && !refresh) return loading
   pushed = null
+  savedDefaults = null
   setState({ ...state, refreshing: true })
   const request = api<ProvidersResponse>(`/api/providers${refresh ? '?refresh=1' : ''}`)
     .then((response) => {
       if (loading === request)
-        setState({ response: pushed ? { ...response, providers: pushed } : response, error: null, refreshing: false })
+        setState({
+          response: {
+            ...response,
+            ...(pushed ? { providers: pushed } : {}),
+            ...(savedDefaults ? { defaults: savedDefaults } : {}),
+          },
+          error: null,
+          refreshing: false,
+        })
     })
     .catch((error: Error) => {
       if (loading === request)
@@ -129,6 +143,15 @@ export function refreshProviders() {
 
 export function reloadProviders() {
   return load(false)
+}
+
+export async function saveDefaults(body: Pick<CreateThreadBody, 'provider' | 'model' | 'permissionMode' | 'effort'>) {
+  const save = ++saves
+  const defaults = await api<ComposerDefaults>('/api/providers/defaults', { method: 'POST', body })
+  if (save < lastSaved) return
+  lastSaved = save
+  savedDefaults = defaults
+  if (state.response) setState({ ...state, response: { ...state.response, defaults } })
 }
 
 export function updateProvider(provider: ProviderId) {

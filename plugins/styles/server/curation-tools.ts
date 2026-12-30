@@ -7,6 +7,7 @@ import {
   STYLES_PLUGIN_ID,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { errorResult, jsonResult } from '@dfs/plugin-server/mcp'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   CAPTION_LIMIT,
@@ -175,14 +176,6 @@ function curationToolList(): Tool[] {
   ]
 }
 
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
-}
-
-function json(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
-}
-
 function topEntries(files: readonly { path: string }[]) {
   const counts = new Map<string, number>()
   for (const file of files) {
@@ -297,7 +290,7 @@ function curationDiff(deps: CurationDeps, id: string, fields: Record<string, unk
     const after = sides.originals.find((file) => file.path === path)
     if (!before || !after) return errorResult(say().k52(path, before ? say().k20 : after ? say().k19 : say().k18))
     if (!isText(before) || !isText(after)) return errorResult(say().k17(path))
-    if (before.blob === after.blob) return json({ path, same: true })
+    if (before.blob === after.blob) return jsonResult({ path, same: true })
     return diffPage(path, textOf(deps.library, before), textOf(deps.library, after), [say().k16, say().k15], page)
   }
   const record = deps.drafts.detail(id)?.record ?? deps.library.record(id)
@@ -314,7 +307,7 @@ function written(result: DraftWrite): CallToolResult {
   if (!result.ok) return errorResult(result.error)
   const draft = result.detail
   const unexplained = draft.record.entries.filter((entry) => !entry.reason.trim()).map(entryLabel)
-  return json({
+  return jsonResult({
     ok: true,
     ...(result.entry ? { entry: entryBrief(result.entry) } : {}),
     ...(result.note ? { note: result.note } : {}),
@@ -334,12 +327,12 @@ export async function callCurationTool(
   if (name === GET_CURATION) {
     if (typeof fields.path === 'string' && fields.path.trim()) return curationDiff(deps, id, fields)
     const draft = deps.drafts.detail(id)
-    if (draft) return json(draftSummary(deps, draft, await sections()))
+    if (draft) return jsonResult(draftSummary(deps, draft, await sections()))
     const style = deps.library.detail(id)
     if (!style) return errorResult(say().k9(id))
     const record = deps.library.record(id)
     const mentions = new Map(deps.library.mentions(id, record).map((item) => [item.entry, item.sections]))
-    return json({
+    return jsonResult({
       id,
       name: style.name,
       version: style.version,
@@ -410,7 +403,7 @@ export async function callCurationTool(
     if (!Object.keys(change).length) return errorResult(say().k2)
     const result = await deps.drafts.update(id, change)
     if (!result.ok) return errorResult(result.error)
-    return json({ ok: true, name: result.detail.name, usage: result.detail.usage, cover: result.detail.cover })
+    return jsonResult({ ok: true, name: result.detail.name, usage: result.detail.usage, cover: result.detail.cover })
   }
   if (name === FINISH_CURATION) {
     const dropped = Array.isArray(fields.dropped)
@@ -421,7 +414,7 @@ export async function callCurationTool(
     const finished = deps.drafts.finish(id, dropped)
     if (!finished.ok) return errorResult(finished.error)
     const { style, record, merged } = finished
-    const body = json({
+    const body = jsonResult({
       ok: true,
       id: style.id,
       name: style.name,

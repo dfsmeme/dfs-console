@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DeleteThreadResponse, ThreadDeletePreview, UndoResponse } from '../../shared/api.ts'
 import { EventHub } from '../events.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
 import {
   commitAll,
   FakeProvider,
@@ -10,8 +11,6 @@ import {
   git,
   makeVideoRepo,
   pairCookie,
-  startTestConsole,
-  type TestConsole,
   until,
   writeText,
 } from '../testing.ts'

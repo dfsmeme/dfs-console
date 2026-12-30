@@ -73,6 +73,7 @@ import { embedCookie, forwardedProto, sessionCookie } from './cookies.ts'
 import { codexCopy } from './copy/agents/codex.ts'
 import { appCopy } from './copy/app.ts'
 import { browseCopy } from './copy/browse.ts'
+import { tailnetCopy } from './copy/tailnet.ts'
 import { conversationsCopy } from './copy/threads/conversations.ts'
 import { titlesCopy } from './copy/titles.ts'
 import { type Database, transaction } from './db.ts'
@@ -102,6 +103,7 @@ import { mountAssetsRelayRoutes } from './remote/assets-route.ts'
 import { mountRemoteRoutes, type RemoteService } from './remote/service.ts'
 import { delegatedProject, delegatedSession, delegatedTurn } from './remote/task-protocol.ts'
 import type { RemoteThreads } from './remote/threads.ts'
+import { httpsPort } from './serve-ports.ts'
 import { SettingError, type Settings } from './settings.ts'
 import type { Storage } from './storage.ts'
 import { agentInstructionsView, readAgentSources } from './threads/agent-instructions.ts'
@@ -133,6 +135,7 @@ export interface AppDeps {
   orchestrator?: Pick<Orchestrator, 'handOff' | 'checkSubtask' | 'continueSubtask'>
   codexAuth?: CodexAuthRoutesDeps
   codexLocal?: CodexLocalLogin
+  changePort?: (port: number, expected: number) => Promise<{ error?: string; suggestion?: number }>
   reachability?: () => Reachability
   onboarding?: Pick<Onboarding, 'report' | 'markSeen'>
   updates?: UpdatesBridge | null
@@ -322,6 +325,7 @@ export function createApp({
   orchestrator,
   codexAuth,
   codexLocal,
+  changePort,
   reachability,
   onboarding,
   updates = null,
@@ -452,6 +456,13 @@ export function createApp({
   mountLocalServiceRoutes(app, localService)
   mountRemoteRoutes(app, remote)
   mountAssetsRelayRoutes(app, remote?.grantee ?? null)
+
+  app.put('/reachability/https', async (c) => {
+    if (!changePort) return c.json({ error: copyOf(appCopy).noPairingLinks }, 404)
+    const body = z.strictObject({ port: httpsPort, expected: httpsPort }).safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(tailnetCopy).invalid }, 400)
+    return c.json(await changePort(body.data.port, body.data.expected))
+  })
 
   app.get('/reachability', (c) => {
     if (!reachability) return c.json({ error: copyOf(appCopy).noPairingLinks }, 404)

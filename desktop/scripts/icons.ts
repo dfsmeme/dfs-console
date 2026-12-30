@@ -10,6 +10,8 @@ const ICONS = [
   { svg: 'icon.svg', png: 'icon.png', size: 512 },
   { svg: 'tray.svg', png: 'tray.png', size: 32 },
   { svg: 'tray.svg', png: 'tray@2x.png', size: 64 },
+  { svg: 'trayTemplate.svg', png: 'trayTemplate.png', size: 18 },
+  { svg: 'trayTemplate.svg', png: 'trayTemplate@2x.png', size: 36 },
 ]
 
 const work = mkdtempSync(join(tmpdir(), 'dfs-icons-'))

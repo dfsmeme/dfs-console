@@ -63,9 +63,8 @@ const fake = vi.hoisted(() => {
     menu: unknown = null
     readonly children: View[] = []
     readonly contentView = {
-      addChildView: (view: View, index?: number) => {
-        if (index === undefined) this.children.push(view)
-        else this.children.splice(index, 0, view)
+      addChildView: (view: View) => {
+        this.children.push(view)
       },
       removeChildView: (view: View) => {
         this.children.splice(this.children.indexOf(view), 1)
@@ -157,7 +156,7 @@ afterEach(() => {
   rmSync(fake.dir, { recursive: true, force: true })
 })
 
-function start(development?: ConstructorParameters<typeof ClientShell>[0]['development']) {
+function start() {
   const store = new ConnectionStore(join(fake.dir, 'connections.json'), {
     encrypt: async (text) => Buffer.from(text),
     decrypt: async (data) => ({ result: data.toString(), shouldReEncrypt: false }),
@@ -180,7 +179,6 @@ function start(development?: ConstructorParameters<typeof ClientShell>[0]['devel
     log: () => {},
     relaunch: () => {},
     uploadsChanged: () => {},
-    development,
   })
   client.show()
   const window = fake.windows[0]
@@ -188,15 +186,6 @@ function start(development?: ConstructorParameters<typeof ClientShell>[0]['devel
   if (!window || !ui) throw new Error('no window')
   ui.webContents.emit('did-finish-load')
   return { client, window, ui, store }
-}
-
-function development() {
-  return {
-    state: () => ({ version: 'dev.1', status: 'idle' as const }),
-    menu: () => ({ label: 'Development' }),
-    title: () => 'Dev title',
-    ready: vi.fn(),
-  }
 }
 
 function menuLabels(window: InstanceType<typeof fake.Window>) {
@@ -221,14 +210,11 @@ describe('旧连接窗口的关窗和退出', () => {
     expect(window.destroyed).toBe(true)
   })
 
-  it('正式版没有联调菜单、联调标题和预览页', () => {
-    const { client, window, ui } = start()
-    expect(menuLabels(window)).not.toContain('Development')
-    expect(window.title).toBe('Test')
-    const preview = new fake.View()
-    expect(() => client.previewUi(preview as never)).toThrow('Unavailable')
-    expect(preview.webContents.destroyed).toBe(true)
-    expect(call(CLIENT_CHANNELS.state, ui.webContents)).toMatchObject({ development: undefined })
+  it('只有本地页面的主框架能调用，子框架和别的页面不能', () => {
+    const { ui } = start()
+    expect(() => call(CLIENT_CHANNELS.state, ui.webContents)).not.toThrow()
+    expect(() => call(CLIENT_CHANNELS.state, ui.webContents, {})).toThrow()
+    expect(() => call(CLIENT_CHANNELS.state, new fake.View().webContents)).toThrow()
   })
 })
 
@@ -279,40 +265,5 @@ describe('连不上时的画面', () => {
     await client.open(peer.id)
     expect(call(CLIENT_CHANNELS.state, ui.webContents)).toMatchObject({ connections: [{ lastError: null }] })
     expect(fake.windows[0]?.children[1]).toBe(remote)
-  })
-})
-
-describe('开发客户端的本机界面', () => {
-  it('界面载入后通知开发版，菜单和标题带联调信息', () => {
-    const options = development()
-    const { window } = start(options)
-    expect(options.ready).toHaveBeenCalledTimes(1)
-    expect(menuLabels(window)).toContain('Development')
-    expect(window.title).toBe('Dev title')
-  })
-
-  it('试载页只能读状态，子框架不能调用，提交后接管全部调用', () => {
-    const { client, window, ui } = start(development())
-    expect(() => call(CLIENT_CHANNELS.state, ui.webContents, {})).toThrow()
-    const preview = new fake.View()
-    const { commit } = client.previewUi(preview as never)
-    expect(call(CLIENT_CHANNELS.state, preview.webContents)).toMatchObject({ development: { version: 'dev.1' } })
-    expect(() => call(CLIENT_CHANNELS.showList, preview.webContents)).toThrow()
-    commit()
-    expect(window.children[0]).toBe(preview)
-    expect(window.children).not.toContain(ui)
-    expect(ui.webContents.destroyed).toBe(true)
-    expect(() => call(CLIENT_CHANNELS.state, ui.webContents)).toThrow()
-    expect(() => call(CLIENT_CHANNELS.showList, preview.webContents)).not.toThrow()
-  })
-
-  it('退出后不能再提交试载页', () => {
-    const { client } = start(development())
-    const preview = new fake.View()
-    const { commit, discard } = client.previewUi(preview as never)
-    client.quit()
-    expect(commit).toThrow('Unavailable')
-    discard()
-    expect(preview.webContents.destroyed).toBe(true)
   })
 })

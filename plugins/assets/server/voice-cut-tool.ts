@@ -1,5 +1,6 @@
 import { copyOf, mediaClock, parseClock, withSubject } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { errorResult } from '@dfs/plugin-server/mcp'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { AssetDetail } from '../shared/api.ts'
 import { voiceCutText } from './agent-text/voice-cut.ts'
@@ -57,10 +58,6 @@ export function voiceCutTool(): Tool {
     },
     annotations: { title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
 }
 
 function segmentsOf(value: unknown): CutSegment[] | null {

@@ -1,12 +1,16 @@
 import { execFileSync } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { copyOf } from '@dfs/contracts'
+import { publicKeyOf } from '@dfs/updater/envelope'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MaintenanceView } from '../../shared/api.ts'
+import { serverUpdateCopy } from '../copy/server-update.ts'
 import { detachedRun } from '../service/detached-run.ts'
 import { writePointer } from '../service/pointer.ts'
 import { reportUpdateStatus } from '../service/update-status.ts'
@@ -15,7 +19,7 @@ import { MaintenanceLock } from './maintenance.ts'
 import { recoveryInfo, recoveryLanguage, serveRecovery } from './recovery.ts'
 import { RECOVERY_HEADER, recoveryTag } from './recovery-tag.ts'
 import { resumeHolder, resumeKey, startResume } from './resume-guard.ts'
-import { failedRelease } from './server-updates.ts'
+import { failedRelease, ServerUpdates } from './server-updates.ts'
 import {
   needsHandoff,
   readSwitch,
@@ -57,7 +61,6 @@ function layout(): ServerLayout {
     lockFile: join(stateDir, 'update.lock'),
     logFile: join(stateDir, 'update.log'),
     checkFile: join(stateDir, 'update-check.json'),
-    trialCheckFile: join(stateDir, 'trial-check.json'),
     downloads: join(stateDir, 'updates'),
   }
 }
@@ -753,5 +756,23 @@ describe('没换上的那一版', () => {
     expect(failedRelease({ ...base, kind: 'kept-new' })).toBe('B')
     expect(failedRelease({ ...base, kind: 'installed' })).toBeNull()
     expect(failedRelease(null)).toBeNull()
+  })
+})
+
+describe('发布版的服务包', () => {
+  it('不查通道，写明要装新版服务包；不读旧试用包留下的记录', () => {
+    const lay = { ...layout(), edition: 'release' }
+    mkdirSync(join(lay.stateDir, 'trial-0123abcd'), { recursive: true })
+    const left = join(lay.stateDir, 'trial-check.json')
+    writeFileSync(left, '{"seen":{"sequence":9999999999,"digest":"x"}}')
+    mkdirSync(lay.packageRoot, { recursive: true })
+    const publicKey = publicKeyOf(generateKeyPairSync('ed25519').privateKey)
+    writeFileSync(join(lay.packageRoot, 'server-keys.json'), JSON.stringify({ keys: [{ publicKey }] }))
+    expect(new ServerUpdates({ ...lay, edition: 'personal' }, () => {}).updater).not.toBeNull()
+    const updates = new ServerUpdates(lay, () => {})
+    expect(updates.updater).toBeNull()
+    expect(updates.problem).toBe(copyOf(serverUpdateCopy).noChannel)
+    expect(readFileSync(left, 'utf8')).toContain('9999999999')
+    expect(existsSync(join(lay.stateDir, 'trial-0123abcd'))).toBe(true)
   })
 })

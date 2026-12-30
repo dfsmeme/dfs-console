@@ -2,11 +2,11 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { PLUGIN_CACHE_DIR_ENV, PLUGIN_DATA_DIR_ENV, PLUGIN_HOST_URL_ENV } from '@dfs/contracts'
 
-type Env = Record<string, string | undefined>
+export type Env = Record<string, string | undefined>
 
 const HOME_DIR_NAME = '.dfs-console'
 
-function consoleHome(env: Env) {
+export function consoleHome(env: Env) {
   return env.DFS_CONSOLE_HOME ? path.resolve(env.DFS_CONSOLE_HOME) : path.join(homedir(), HOME_DIR_NAME)
 }
 

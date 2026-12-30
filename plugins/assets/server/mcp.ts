@@ -16,8 +16,8 @@ import {
   withSubject,
 } from '@dfs/contracts'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { answerMcp, errorResult, jsonResult } from '@dfs/plugin-server/mcp'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
   CallToolRequestSchema,
   type CallToolResult,
@@ -182,10 +182,6 @@ export function toolsFor(): Tool[] {
     assetFileTool(),
     saveTool(),
   ]
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
 }
 
 function round(value: number | null, digits = 2) {
@@ -701,10 +697,6 @@ async function findLocal(
   return withSubject<CallToolResult>({ content: [{ type: 'text', text: lines.join('\n') }] }, subject)
 }
 
-function text(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
-}
-
 function remoteCall(tools: AssetTools, name: string, fields: Record<string, unknown>): Promise<CallToolResult> | null {
   const idField = name === GET_ASSET ? fields.id : fields.asset_id
   const ids = [
@@ -727,7 +719,7 @@ function remoteCall(tools: AssetTools, name: string, fields: Record<string, unkn
       .then((answer) =>
         'error' in answer
           ? errorResult(answer.error as string)
-          : text({ note: remote.doneOn(answer.name), ...(answer.result as { asset?: object }).asset, id: ref }),
+          : jsonResult({ note: remote.doneOn(answer.name), ...(answer.result as { asset?: object }).asset, id: ref }),
       )
   if (name === LOOK_AT_ASSET || name === TRANSCRIBE_ASSET) {
     const { asset_id: _id, asset_ids: _ids, ...rest } = fields
@@ -760,7 +752,7 @@ export async function callTool(
     const cut = await tools.cutOf?.(detail.id)
     const made = await tools.madeOf?.(detail.id)
     return withSubject(
-      text({
+      jsonResult({
         ...describeDetail(detail),
         ...marks,
         ...(cut ? { cutFrom: cut } : {}),
@@ -794,16 +786,6 @@ export function createMcpHandler(tools: AssetTools, projectHeader: string, versi
     server.setRequestHandler(CallToolRequestSchema, async (call) =>
       callTool(tools, call.params.name, call.params.arguments, currentProject, threadId),
     )
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    })
-    await server.connect(transport)
-    try {
-      return await transport.handleRequest(request)
-    } finally {
-      await transport.close().catch(() => {})
-      await server.close().catch(() => {})
-    }
+    return answerMcp(server, request)
   }
 }

@@ -11,6 +11,7 @@ import { EventHub } from '@dfs/plugin-server/events'
 import { isUnder, linkedPackageDir, splitUrl, storeRootOf, viteAllowList } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import { createLogger, createServer as createViteServer, type Plugin } from 'vite'
+import { bundleServiceWorker } from '../scripts/service-worker.ts'
 import type { EnginesState, MediaRoot, ProjectAssetsState, ServerEvent } from '../shared/api.ts'
 import { stateForPublicDir } from '../shared/asset-manifest.ts'
 import { SERVICE_WORKER_PATH } from '../shared/local-cache.ts'
@@ -32,7 +33,7 @@ import type { HostClient } from './host-client.ts'
 import { UnreachableModules } from './hot-graph.ts'
 import { Installer } from './install.ts'
 import type { JianyingExports } from './jianying/manager.ts'
-import { checkStaticVersions, loopbackStaticProbe, ServiceWorkerScript } from './local-cache.ts'
+import { checkStaticVersions, loopbackStaticProbe, serveServiceWorker } from './local-cache.ts'
 import type { FrameTools } from './mcp.ts'
 import { compressedStateOf, MediaInfoReader } from './media-info.ts'
 import { JobQueue } from './media-jobs.ts'
@@ -105,6 +106,15 @@ export interface ServerContext {
 export interface RemotionOptions {
   project: EngineProject
   base: string
+}
+
+function builtServiceWorker(editorDir: string) {
+  return readFile(path.join(editorDir, 'dist/remotion', SERVICE_WORKER_PATH), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    },
+  )
 }
 
 function builtPreviewPage(editorDir: string, base: string): Plugin {
@@ -299,7 +309,6 @@ export async function openRemotion(
     return list
   }
 
-  const serviceWorker = new ServiceWorkerScript(path.join(editorDir, 'web', 'sw', 'main.ts'), editorDir)
   const staticProbe = loopbackStaticProbe(`http://${host}:${port}`, base, loopbackHeaders(auth), () => publicVersion)
 
   const app = createApp({
@@ -336,6 +345,7 @@ export async function openRemotion(
 
   const hmrGate = createServer()
   const built = !pluginDevEnabled(auth.mode, process.env)
+  const serviceWorker = () => (built ? builtServiceWorker(editorDir) : bundleServiceWorker(editorDir))
   const config = editorConfig({ mode: 'development', entryFile: layout?.entryFile })
   const vite = await createViteServer({
     ...config,
@@ -416,7 +426,7 @@ export async function openRemotion(
       return
     }
     if (splitUrl(inner).pathname === `/${SERVICE_WORKER_PATH}`) {
-      serviceWorker.serve(req, res, base).catch(fail)
+      serveServiceWorker(req, res, base, serviceWorker).catch(fail)
       return
     }
     if (isUnder(inner, RENDER_OUT_PATH)) {

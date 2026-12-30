@@ -9,6 +9,9 @@ import {
   AssetContent,
   AssetWords,
   copyOf,
+  HOST_PROJECTS_PATH,
+  type HostProject,
+  HostProjects,
   hostPluginPath,
   PLUGIN_TOKEN_HEADER,
 } from '@dfs/contracts'
@@ -23,28 +26,60 @@ export interface HostClientOptions {
   now?: () => number
 }
 
-export class HostCaller {
+export class HostApi {
   readonly #options: HostClientOptions
-  readonly #plugin: string
-  readonly #projectId: string | null
-  constructor(options: HostClientOptions, plugin: string, projectId: string | null = null) {
+  readonly #notHosted: () => string
+
+  constructor(options: HostClientOptions, notHosted = (): string => copyOf(hostClientCopy).notHosted) {
     this.#options = options
-    this.#plugin = plugin
-    this.#projectId = projectId
+    this.#notHosted = notHosted
   }
 
   get available() {
     return Boolean(this.#options.hostUrl && this.#options.token)
   }
 
-  request(path: string, init: RequestInit = {}) {
+  async get(path: string, init: RequestInit = {}) {
     const { hostUrl, token } = this.#options
-    if (!hostUrl || !token) throw new Error(copyOf(hostClientCopy).notHosted)
-    return (this.#options.fetch ?? fetch)(`${hostUrl}${hostPluginPath(this.#projectId, this.#plugin, path)}`, {
-      ...init,
-      headers: { ...(init.headers as Record<string, string> | undefined), [PLUGIN_TOKEN_HEADER]: token },
-      signal: init.signal ?? AbortSignal.timeout(15_000),
-    })
+    if (!hostUrl || !token) throw new Error(this.#notHosted())
+    const headers = new Headers(init.headers)
+    headers.set(PLUGIN_TOKEN_HEADER, token)
+    return (this.#options.fetch ?? fetch)(`${hostUrl.replace(/\/+$/, '')}${path}`, { ...init, headers })
+  }
+
+  post(path: string, body: unknown, signal?: AbortSignal) {
+    const headers = { 'content-type': 'application/json' }
+    return this.get(path, { method: 'POST', headers, body: JSON.stringify(body), signal })
+  }
+
+  callPlugin(projectId: string | null, pluginId: string, path: string, init?: RequestInit) {
+    return this.get(hostPluginPath(projectId, pluginId, path), init)
+  }
+
+  async projects(timeoutMs: number): Promise<HostProject[]> {
+    const res = await this.get(HOST_PROJECTS_PATH, { signal: AbortSignal.timeout(timeoutMs) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return HostProjects.parse(await res.json()).projects
+  }
+}
+
+export class HostCaller {
+  readonly #host: HostApi
+  readonly #plugin: string
+  readonly #projectId: string | null
+  constructor(options: HostClientOptions, plugin: string, projectId: string | null = null) {
+    this.#host = new HostApi(options)
+    this.#plugin = plugin
+    this.#projectId = projectId
+  }
+
+  get available() {
+    return this.#host.available
+  }
+
+  request(path: string, init: RequestInit = {}) {
+    const signal = init.signal ?? AbortSignal.timeout(15_000)
+    return this.#host.callPlugin(this.#projectId, this.#plugin, path, { ...init, signal })
   }
 
   async json(path: string, init?: RequestInit): Promise<unknown> {

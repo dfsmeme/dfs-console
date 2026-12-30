@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ItemKindId, PluginIcon, type PluginManifest, type ProjectItemKind } from './plugin.ts'
-import { CitationSource } from './view.ts'
+import type { CitationSource } from './view.ts'
 
 export const ITEM_ID_LIMIT = 1000
 export const ITEM_CODE_LIMIT = 40

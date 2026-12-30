@@ -24,6 +24,8 @@ interface Pending {
   project?: AbortSignal
 }
 
+const owners = new WeakMap<Database, AgentHistory>()
+
 export class AgentHistory {
   readonly #db: Database
   readonly #runtime: AgentRuntime
@@ -39,7 +41,7 @@ export class AgentHistory {
       AND (item_id GLOB 'question:turn_delegated_*' OR item_id GLOB 'user:turn_delegated_*')
       ORDER BY seq DESC LIMIT 1`)
     this.#runtime = runtime
-    db.exec('DELETE FROM remote_agent_receipts')
+    owners.set(db, this)
   }
 
   question(session: string) {
@@ -92,16 +94,11 @@ export class AgentHistory {
   }
 
   prepare({ binding, items, grant, order }: Pending, receipt: string, attempt: string, ticket: string) {
-    const digest = digestOf(['history-v1', receipt, attempt, ticket, binding, grant, order, items])
-    this.#db.prepare('INSERT INTO remote_agent_receipts(digest,task_id) VALUES(?,?)').run(digest, items[0].task)
-    return digest
+    return digestOf(['history-v1', receipt, attempt, ticket, binding, grant, order, items])
   }
 
-  discard(digest: string) {
-    this.#db.prepare('DELETE FROM remote_agent_receipts WHERE digest=?').run(digest)
-  }
-
-  confirm({ items, order, binding }: Pending, projectId: string, digest: string) {
+  confirm({ items, order, binding }: Pending, projectId: string) {
+    if (owners.get(this.#db) !== this) throw unverifiedTask()
     let superseded = false
     const save = this.#db.prepare(`INSERT INTO remote_agent_history (session,task_id,title,updated_at,entries)
       VALUES (?,?,?,?,COALESCE(?, '[]')) ON CONFLICT(session) DO UPDATE SET
@@ -109,10 +106,6 @@ export class AgentHistory {
       entries=COALESCE(?,remote_agent_history.entries)`)
     const body = this.#db.prepare('UPDATE remote_agent_history SET entries=? WHERE session=?')
     const changes = transaction(this.#db, () => {
-      const prepared = this.#db
-        .prepare('DELETE FROM remote_agent_receipts WHERE digest=? AND task_id=?')
-        .run(digest, items[0].task)
-      if (!prepared.changes) throw unverifiedTask()
       const next = new Map<string, { summary: number; body: number }>()
       for (const { task, summary, entries } of items) {
         const id = summary.id

@@ -19,6 +19,7 @@ import {
 } from '@dfs/ui/lib/fullscreen'
 import { GHOST_ICON_AT_START } from '@dfs/ui/lib/ghost-edge'
 import { useCopy } from '@dfs/ui/lib/language'
+import { useTicker } from '@dfs/ui/lib/use-ticker'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronFirst, Pause, Play, Repeat, Volume2, VolumeX } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react'
@@ -38,21 +39,6 @@ import {
 } from './player-time'
 
 const PLAY_ERROR = (): string => copyOf(mediaPlayerCopy).playFailed
-
-function useTicker(element: HTMLMediaElement | null, playing: boolean, onTick: (time: number) => void) {
-  const tick = useRef(onTick)
-  tick.current = onTick
-  useEffect(() => {
-    if (!playing || !element) return
-    let frame = 0
-    const run = () => {
-      tick.current(element.currentTime)
-      frame = requestAnimationFrame(run)
-    }
-    frame = requestAnimationFrame(run)
-    return () => cancelAnimationFrame(frame)
-  }, [element, playing])
-}
 
 function Scrubber({
   duration,

@@ -31,7 +31,7 @@ export function desktopLoginItem(
   home = homedir(),
   exe = desktopExecutable(env),
   run: RegRun = reg,
-): LoginItem & { syncPort: () => Promise<void> } {
+): LoginItem & { syncPort: () => Promise<void>; upgrade: () => Promise<void> } {
   const args = [exe, '--dfs-login', `--data=${dataDir}`, `--port=${port}`]
   if (args.some((arg) => /[\r\n]/.test(arg))) throw new LoginItemError('Invalid path')
   if (platform === 'win32') {
@@ -58,6 +58,7 @@ export function desktopLoginItem(
       },
       set,
       syncPort: () => set(true, true),
+      upgrade: async () => {},
     }
   }
   const mac = platform === 'darwin'
@@ -73,39 +74,57 @@ export function desktopLoginItem(
           .replace(/%/g, '%%')}"`,
     )
     .join(' ')
+  const agent = (command: string[], extra: string[] = []) =>
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<plist version="1.0"><dict>',
+      `<key>Label</key><string>${LABEL}</string>`,
+      ...extra,
+      '<key>ProgramArguments</key><array>',
+      ...command.map((arg) => `<string>${xml(arg)}</string>`),
+      '</array>',
+      '<key>RunAtLoad</key><true/>',
+      '<key>KeepAlive</key><false/>',
+      '</dict></plist>',
+      '',
+    ].join('\n')
+  const old = mac ? agent(args) : null
   const text = mac
-    ? [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<plist version="1.0"><dict>',
-        `<key>Label</key><string>${LABEL}</string>`,
-        '<key>ProgramArguments</key><array>',
-        ...args.map((arg) => `<string>${xml(arg)}</string>`),
-        '</array>',
-        '<key>RunAtLoad</key><true/>',
-        '<key>KeepAlive</key><false/>',
-        '</dict></plist>',
-        '',
-      ].join('\n')
+    ? agent(
+        [join(dirname(exe), '..', 'Resources', 'bin', 'dfs-console'), 'start', ...args.slice(2)],
+        ['<key>EnvironmentVariables</key><dict><key>DFS_CONSOLE_LOGIN</key><string>1</string></dict>'],
+      )
     : ['[Desktop Entry]', 'Type=Application', 'Name=DFS Console', MARKER, `Exec=${cmd}`, 'Terminal=false', ''].join(
         '\n',
       )
   const current = () => (existsSync(file) ? readFileSync(file, 'utf8') : null)
+  const outdated = (found: string) => old !== null && sameLogin(found, old)
+  const ours = (found: string) => sameLogin(found, text) || outdated(found)
+  const write = (content: string) => {
+    mkdirSync(dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}.tmp`
+    writeFileSync(tmp, content, { mode: 0o600, flag: 'wx' })
+    renameSync(tmp, file)
+  }
   const set = async (on: boolean, sync = false) => {
     const before = current()
-    if (sync && (before === null || before === text || !sameLogin(before, text))) return
-    if (before !== null && !sameLogin(before, text)) throw new LoginItemError(file)
+    if (sync && (before === null || before === text || !ours(before))) return
+    if (before !== null && !ours(before)) throw new LoginItemError(file)
     if (!on) {
       rmSync(file, { force: true })
       return
     }
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.${process.pid}.tmp`
-    writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' })
-    renameSync(tmp, file)
+    write(text)
   }
   return {
-    enabled: async () => sameLogin(current() ?? '', text),
+    enabled: async () => ours(current() ?? ''),
     set,
     syncPort: () => set(true, true),
+    upgrade: async () => {
+      const before = current()
+      if (before === null || !outdated(before)) return
+      const saved = /^--port=\d+/.exec(before.slice(before.lastIndexOf('--port=')))?.[0]
+      if (saved) write(text.replace(`--port=${port}<`, `${saved}<`))
+    },
   }
 }

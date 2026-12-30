@@ -56,10 +56,6 @@
   @apply bg-sidebar-current font-semibold text-foreground shadow-xs inset-ring inset-ring-sidebar-border;
 }
 
-@utility row-fade {
-  mask-image: linear-gradient(to left, transparent 1.25rem, #000 2.25rem);
-}
-
 @utility shimmer-text {
   background-image: linear-gradient(
     90deg,

@@ -5,6 +5,7 @@ import type { ProjectDeleteRequest } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cacheDirFor, dataDirFor } from './project.ts'
 import {
+  detachedRender,
   type EditorDeleteSource,
   editorDataDirs,
   editorProjectDelete,
@@ -12,6 +13,7 @@ import {
   recordEngineDirs,
   recordedEngineDirs,
 } from './project-delete.ts'
+import { isAlive, killTree, type SpawnedRender, spawnRender } from './renders/process.ts'
 
 const PROJECT = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8S9'
 let root: string
@@ -191,5 +193,92 @@ describe('删除项目时剪辑这边', () => {
     expect((await editorProjectDelete(offline, request('apply'))).failures).toEqual([])
     expect(existsSync(cache)).toBe(false)
     expect(existsSync(data)).toBe(false)
+  })
+})
+
+describe('只清理时独立的出片还在跑', () => {
+  const RENDER = 'rnd_probe1'
+  let running: SpawnedRender | null
+
+  beforeEach(() => {
+    running = null
+  })
+
+  afterEach(async () => {
+    if (running) await killTree(running.pid, running.startTicks)
+  })
+
+  async function render(options: { dir?: string; code?: string; marker?: Record<string, unknown> } = {}) {
+    const dir = path.join(options.dir ?? source.dataDirFor(source.repoDir), 'renders')
+    mkdirSync(path.join(dir, 'exit'), { recursive: true })
+    running = await spawnRender({
+      cwd: root,
+      command: [process.execPath, '-e', options.code ?? 'setTimeout(() => {}, 60_000)'],
+      exitFile: path.join(dir, 'exit', RENDER),
+      logFile: path.join(root, 'render.log'),
+      env: process.env,
+    })
+    const marker = {
+      projectId: PROJECT,
+      id: RENDER,
+      name: 'v1',
+      engine: 'web',
+      dir: 'video',
+      out: path.join(source.repoDir, 'video/out/v1.mp4'),
+      workDir: path.join(root, 'work'),
+      ...running,
+      ...options.marker,
+    }
+    writeFileSync(path.join(dir, 'active.json'), JSON.stringify(marker))
+    return { dir, running }
+  }
+
+  const alone = () => ({
+    ...source,
+    rendering: () => detachedRender(source.repoDir, source.dataDirFor(source.repoDir), PROJECT),
+    detached: true,
+  })
+
+  it.each(['', `-${PROJECT}`])('在跑时列出、删除都拦住，跑完就能删（记录目录后缀 %j）', async (suffix) => {
+    const { dir, running } = await render({ dir: source.dataDirFor(source.repoDir) + suffix })
+    expect((await editorProjectDelete(alone(), request('check'))).blocked).toContain('v1')
+    expect((await editorProjectDelete(alone(), request('apply'))).blocked).toBe(
+      '剪辑正在出片（v1），请等出片结束后再试',
+    )
+    expect(existsSync(path.join(dir, 'active.json'))).toBe(true)
+    await killTree(running.pid, running.startTicks)
+    expect(await editorProjectDelete(alone(), request('apply'))).toMatchObject({ blocked: null, failures: [] })
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('已经写下结束码的不拦', async () => {
+    const { dir, running } = await render({ code: '' })
+    await expect.poll(() => existsSync(path.join(dir, 'exit', RENDER))).toBe(true)
+    await expect.poll(() => isAlive(running.pid, running.startTicks)).toBe(false)
+    writeFileSync(
+      path.join(dir, 'active.json'),
+      JSON.stringify({
+        ...JSON.parse(readFileSync(path.join(dir, 'active.json'), 'utf8')),
+        pid: process.pid,
+        startTicks: null,
+      }),
+    )
+    expect((await editorProjectDelete(alone(), request('check'))).blocked).toBeNull()
+  })
+
+  it.runIf(process.platform === 'linux')('进程号换了主人的旧记录不拦', async () => {
+    await render({ marker: { startTicks: '1' } })
+    expect((await editorProjectDelete(alone(), request('check'))).blocked).toBeNull()
+  })
+
+  it.each([
+    ['别的项目的', { projectId: 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8SA' }],
+    ['没写项目的', { projectId: undefined }],
+    ['没有进程号的', { pid: null }],
+    ['进程号不对的', { pid: -1 }],
+    ['不是这个目录的', { out: '/elsewhere/video/out/v1.mp4' }],
+  ])('%s记录不拦', async (_, marker) => {
+    await render({ marker })
+    expect(alone().rendering()).toBeNull()
   })
 })

@@ -9,16 +9,13 @@
 | 命令 | 作用 |
 |---|---|
 | `pnpm build` | 类型检查，把主进程打成 `build/shell/main.cjs`、客户端页面的 preload 打成 `preload.cjs`（esbuild，CJS，`electron` 不打进去），客户端的本地页面打到 `build/shell/ui/` |
-| `node scripts/dev-source.ts --target client --source <共享目录> --state <私有目录>` | 把已构建的连接页交给联调实例。两处都用绝对路径，第一次给两个不存在的新目录，后续沿用。只把 `--source` 共享给自己的设备（只读），从开发机终端另行核对 `publicKey`，私钥留在 `--state`。规则见 `docs/specs/development.md` |
-| `pnpm build:dev-client` | 构建独立开发客户端到 `build/dev-client/`，Mac 打包和试用见下文 |
-| `pnpm watch:dev-client --source <共享目录> --state <私有目录>` | 在开发机监听连接页源码和依赖，成功构建后按上面的规则签发；Ctrl+C 停止 |
 | `pnpm stage --edition personal` | 按版本（`personal` 自用版、`release` 发布版）构建工作台和插件，拷进 `build/stage-<版本>/`：`app/`（外壳）和 `server/`（工作台、插件、contracts、ui，`pnpm install --prod` 平铺装依赖）。`--platform mac --arch arm64`（或 `--platform windows --arch x64`）装别的平台的原生包，跨平台时不跑依赖的安装脚本（esbuild 的会换回本机的二进制）；`--skip-build` 用已有的构建产物；`--version 0.2.0` 换版本号（CI 用 tag）；发布版的 `--update-feed <地址>` 换清单直链（默认 GitHub 上 `dfsmeme/dfs-console` 的 `releases/latest/download/update-v1.json`，只认 https 和本机 http）、`--update-key <公钥文件>` 换可信公钥（测试用；不给时读 `update-keys.json`，发布版一把都没有就失败） |
 | `pnpm package --edition personal` | 用 electron-builder 打包暂存目录：Linux 出 AppImage 和 deb，macOS 出 dmg（只做本机签名 ad-hoc，只能在 mac 上打），Windows 出 NSIS 安装包，放在 `out/<版本>/`。Windows 在 Linux 上打：先 `pnpm stage --platform windows --arch x64`，再在 wine 镜像里跑 `package`（改 exe 的图标和版本信息要 wine），仓库和家目录照原路径挂进去：`docker run --rm --user $(id -u):$(id -g) -e HOME=$HOME -v $HOME:$HOME -w $PWD electronuserland/builder:wine node scripts/package.ts --edition release --platform windows` |
 | `pnpm install:main` | 从本地 main 在每台电脑上打自用桌面包（`stage --edition personal --main` 只把工作台换成 `build:main`，保留发布版的 Claude 限制，不查公开更新），装到本机和 `--mac` 指的 Mac（`scripts/install-main.ts` 打包和分发，`scripts/install-package.ts` 在每台上换程序）。用法见[装到自己的电脑](../docs/release.md#装到自己的电脑) |
 | `pnpm stage:server` | 打常驻服务包（0191、0198、0199，只在 Linux x64 上打）：构建工作台和插件，暂存进 `build/stage-server/<包名>/app/`（和 `stage` 的 `server/` 同一套，`scripts/stage-server-dir.ts`），加 Node 24（从 nodejs.org 下、按 SHASUMS256 核对，缓存在 `build/cache/`）、`bin/dfs-console` 和 `version.json`，打成 `build/dfs-console-server-<版本>+<构建>-linux-x64.tar.zst`。`--edition personal|release`（默认自用版）；`--platform win32`（只能配 `--edition release`）出 Windows x64：版本目录里是 `app/`、`node/node.exe`、`version.json`、`server-keys.json`（没有 `bin/`，不许有符号链接和硬链接：`node_modules/.bin` 和 `@dfs` 工作区链接去掉），打成 `<包名>-win32-x64.tar.zst` 和 NSIS 每用户安装程序 `<包名>-win32-x64-setup.exe`（makensis 用 electron-builder 缓存里的 Linux 版；启动器是 node.exe 改成窗口子系统、去掉签名、重算校验和的副本；`scripts/windows-installer.ts`、`scripts/windows-server-package.ts`），打完自动检查一遍。`--platform darwin`（只能配 `--edition release`，要 `rcodesign`：`--rcodesign <路径>`、环境变量 `RCODESIGN` 或 PATH）出 macOS arm64：版本目录和 Linux 一样带 `bin/dfs-console`，同样去掉链接，打成 `<包名>-darwin-arm64.tar.zst` 和 `<包名>-darwin-arm64.zip`（`DFS Console Server.app` 加中英说明）；`.app` 的主程序是 node 单文件程序（构建机的 Node 要和包里的同版本，postject 注入 `console/dist-release/mac-entry.cjs`），`Contents/Resources/package/` 是版本目录，没签名的 Mach-O 先补签，再用 rcodesign 给整个 `.app` 做本机签名（`scripts/mac-app.ts`、`scripts/mac-server-package.ts`），打完自动检查一遍。`--skip-build`、`--version`、`--node v24.x.y`、`--out <目录>`（包放哪，默认 `build/`）、`--server-key <公钥文件>`（换掉 `server-keys.json` 的公钥，只给测试用） |
 | `node scripts/inspect-windows-installer.ts <安装程序> [--keys <公钥 JSON>]` | 用 7z 把 Windows 安装程序解到临时目录查：启动器是窗口子系统且没有签名表、node.exe 是控制台子系统且带签名、`launch.cjs` 和 `bin/dfs-console.cmd` 和生成的一致、`version.json` 是 win32 x64 发布版、`server-keys.json` 和 `update-keys.json`（或 `--keys`）一致、只带 nsExec 和 System 两个 NSIS 插件、没有 Remotion 和别的平台的原生包、没有构建机路径；有问题就失败 |
 | `node scripts/inspect-mac-app.ts <zip> [--keys <公钥 JSON>] [--rcodesign <路径>]` | 把 mac 的 zip 解到临时目录查：Info.plist 和两种语言的显示名、主程序是带 `NODE_SEA` 段的 arm64 Mach-O 且有可执行位、每个 Mach-O 都有本机签名且各页哈希对得上（rcodesign 的 verify 不认本机签名，自己按 CodeDirectory 核对）、`CodeResources` 封的文件哈希都对、`version.json` 是 darwin arm64 发布版、公钥、没有别的平台的原生包和二进制、没有 Remotion 和构建机路径；有问题就失败 |
-| `pnpm publish:server` | [自用通道](../docs/release.md#自用通道)发包、查有效期和续签，`trial` 签[试用包](../docs/release.md#试用包)。两者用不同的签名密钥 |
+| `pnpm publish:server` | [自用通道](../docs/release.md#自用通道)发包、查有效期和续签 |
 | `pnpm test` | 跑 `src/`、`scripts/` 下的 vitest 测试 |
 | `pnpm release-manifest <命令>` | 签版本清单、发布、烟测、续签、查有效期、生成密钥（`docs/release.md`）；`node scripts/serve-fake-release.ts --root <目录> --port <端口>` 起本机假发布站，给它和更新的端到端试用 |
 | `node scripts/icons.ts` | 用 Chrome 无头模式把 `resources/*.svg` 画成图标 PNG |
@@ -27,7 +24,7 @@
 
 ## 规矩
 
-- 打包时 `scripts/desktop-command.ts` 生成各平台的命令入口，用同一套 Electron 当 Node 跑 `service.js desktop`。只有单独的 `--quit` 不走服务入口，原样交给本安装的外壳（不带 `ELECTRON_RUN_AS_NODE`），返回外壳的退出码；Linux 另把非命令参数都交给外壳。外壳只主动响应用户打开、停止或更新。观察目录锁只能接回已经就绪的同一安装，断开不能自动启动。
+- 打包时 `scripts/desktop-command.ts` 生成各平台的命令入口，用同一套 Electron 当 Node 跑 `service.js desktop`。只有单独的 `--quit` 不走服务入口，原样交给本安装的外壳（不带 `ELECTRON_RUN_AS_NODE`），返回外壳的退出码；Linux 另把非命令参数都交给外壳。Mac 的后台入口（登录项、脚本）一律走包内命令，不直接运行 `Contents/MacOS/dfs-console`，否则会多登记一个前台应用，程序坞留下重复图标。外壳只主动响应用户打开、停止或更新。观察目录锁只能接回已经就绪的同一安装，断开不能自动启动。
 - 只有打包好的发布版查新版本（发布地址写在暂存的 `app/package.json`），自用版和 `npx electron .` 不查；请求只带 `Accept` 和 `User-Agent`，不带 Cookie、令牌和本机信息。对着本地假发布站试查版：`pnpm build:dev-shell` 后 `DFS_DEV_UPDATE_FEED=http://127.0.0.1:<端口>/<o>/<r>/releases/latest/download/update-v1.json DFS_DEV_UPDATE_KEY=<测试公钥> npx electron .`；这两个变量只有开发构建认，`pnpm build`（打包用的）编出来的产物里没有它，别给打包的程序加别的换地址的口子
 - 发布流程见 `docs/release.md`
 - Linux 的安装目录、可执行文件路径不带空格：electron-builder 按 `productName` 定 `/opt/<名字>`，Linux 用 `dfs-console`，开始菜单的名字写在 `linux.desktop.entry.Name`；程序里显示的名字照旧取暂存的 `app/package.json`。Mac 的 `.app` 也不带空格，访达显示的名字由 `scripts/mac-name.ts` 写进各语言的 `InfoPlist.strings`：`CFBundleDisplayName` 必须等于文件名，翻译才生效。deb 的依赖、推荐写在 `scripts/builder-config.ts`，改了要在干净的 Ubuntu 上只用 `apt install ./xxx.deb` 装一遍试
@@ -36,43 +33,12 @@
 - 插件的服务端在打包时编成 `dist-server/`（`scripts/bundle-plugin.ts`）：`new URL('<相对路径>', import.meta.url)` 按打出来的文件改写，指向 `server/` 里 `.ts` 的当作另起的入口一起编；清单的命令 `tsx server/x.ts` 换成 `node dist-server/x.js`，工作台用自己的 Electron 当 Node 跑
 - Windows 上起子进程用 contracts 的 `process.ts`（`.cmd` 转义、`windowsHide`、`taskkill` 停整棵树）；Windows 的分支在 Linux 上靠单元测试，没有 Windows 机器跑。wine 里装不上安装包（wine 的 `powershell.exe` 是空壳，安装包查不出程序有没有在运行，退出码 2），只能解开查结构：`7z x <安装包>.exe` 再 `7z x '$PLUGINSDIR/app-64.7z'`
 - 暂存的 `app/package.json` 要有 `author`：Windows 的 exe 属性里"公司"取它，没有就是 Electron 自带的 GitHub, Inc.
-- 自用版的剪辑预览由 Vite 在运行时加载。暂存时补齐预览、更换工程时的临时核验入口和注册合成所需的源码，以及 JSX 源码定位和 Service Worker 所需文件，清单以 `scripts/stage-server-dir.ts` 的 `stageEditorPreview` 为准。Vite 配置编进插件服务，不能在只读的安装目录生成临时文件，也不能把构建机路径写进产物。发布版去掉 Remotion 的包，打完查一遍（`stage-plan.ts` 的 `remotionLeftovers`），查到就失败
+- 自用版的剪辑预览由 Vite 在运行时加载。暂存时补齐预览、更换工程时的临时核验入口和注册合成所需的源码，以及 JSX 源码定位所需文件，Service Worker 用构建时打好的 `dist/remotion/sw.js`，清单以 `scripts/stage-server-dir.ts` 的 `stageEditorPreview` 为准。Vite 配置编进插件服务，不能在只读的安装目录生成临时文件，也不能把构建机路径写进产物。发布版去掉 Remotion 的包，打完查一遍（`stage-plan.ts` 的 `remotionLeftovers`），查到就失败
 - 包里不带构建机的路径：暂存时删掉 pnpm 留下的 `node_modules/.modules.yaml` 和包自己 `node_modules/.bin` 里的包装脚本（`stage-plan.ts` 的 `pnpmLeftovers`），暂存完和打包完各查一遍构建机家目录、仓库目录（`filesMentioning`），查到就失败；`node_modules` 里和仓库装的同一个包、同一个版本、同一个相对路径的文件逐字节相同时算第三方原样带的，跳过并列出来（`splitUpstream`）；打包后的检查看暂存目录里对应的那份（`splitPackagedUpstream`），因为 mac 的本机签名会改写二进制
 - 暂存时删掉 `node_modules` 里运行用不上的文件（`stage-plan.ts` 的 `prunableFile`：`.map`、类型声明、TypeScript 源码、Markdown、`test` 这类目录、lint 配置），LICENSE、NOTICE 这类留着；删前记下各包 `main`、`module`、`bin`、`exports` 指向的文件，删完少了就失败（`packageEntries`、`missingEntries`）。`node_modules` 外的文件（插件的 `AGENTS.md`、`skills/`）不动
 - 第三方许可列表按暂存目录里装进去的包重写（`console/scripts/third-party.ts --installed`），加上 Electron；改了要去掉的包（开发用的、用不上的），`console/scripts/third-party.ts` 的同名清单一起改
 - Agent SDK 自带的 Claude 程序不进包：工作台只驱动用户自己装的 `claude`
 - 客户端窗口里主机的页面按不可信的远程网页对待：preload 只露出 `dfsUploads` 和 `dfsWindow`（叫出自己的窗口）、开沙箱、隔离上下文，会话加密落盘、只在主进程解密、请求时加进请求头；本地页面只经 `dfsClient` 那几个调用和主进程说话
-
-## Mac 开发客户端（0214）
-
-- 一次准备。开发机在 `desktop/` 跑 `pnpm build:dev-client`。把整个 `build/dev-client/` 经可信途径交给有 Node 24 和 npm 的 Mac 构建机。在该目录运行 `npm run package:mac`（首次需要网络，按本机架构下载 Electron，默认只做本机签名）。解开 `out/` 下的 zip，打开 `DFS Console Dev.app`。使用者只需这份应用，不需要 Git、Node 或源码。不要覆盖 `DFS Console.app`。主进程、preload 或运行时改动重复这一步。
-- 连接。用每台联调工作台给的配对链接分别添加 Linux 和 Windows，选择各自的工程副本。通过“连接”菜单或 ⌘⇧L 切换。核对标题里的外壳版本、本机界面版本、对方名字和版本。浏览器另取 Linux 的配对链接，通过获准的浏览器地址进入。停掉 Windows 工作台应能看清原因并切回 Linux。
-- 本机启用。开发机跑上面的 `watch:dev-client`，Mac 只读挂载共享目录。把终端给出的 `publicKey` 单独存成 Mac 上的纯文本文件，放在共享目录外。在原生菜单“联调 → 选择联调来源”依次选目录和公钥文件，对照开发机确认完整目录与公钥。以后每次开应用只核验并恢复上次的本机版本。用“联调 → 开始同步”接收新版本，“停止同步”结束接收。要更换来源，完全退出后把 `~/.dfs-console-dev-client/channel` 整个移到别处，再打开重新选，不动同级的 `desktop/`。
-- 试换版。在新会话留草稿，分别改工作台开发页面、开发机的 `desktop/src/ui/`。查看远端变化和本机连接页变化，核对两个版本、草稿及已发消息数。试重载、退出再开、同步不完整或有签名但不能渲染的版本。核对原界面和连接可用。停止后再改，或将共享目录内容换成另一把开发钥匙签的版本，确认没有换页。对照正式应用、登录和更新设置。规则见 `docs/specs/console.md` 的“开发客户端”。
-
-## Windows 联调实例
-
-只用于本人控制的设备。构建含自用能力，禁止对外分发。工作台不会通过配对或互连开启联调。两端都用 Node 24 x64，不需要管理员权限、登录项或安装服务。
-
-1. Linux 在仓库根装好依赖后进入 `desktop/`。给仓库外的两个新目录指定绝对路径，父目录要已存在。私有目录保存联调专用私钥、序号和分平台的依赖缓存。只把产物目录以只读方式提供给自己的目标机，使用已有的私有共享。
-
-   ```sh
-   pnpm build:dev-instance
-   sha256sum build/development/dfs-development.cjs
-   node scripts/dev-source.ts --target server --platform win32 --source /srv/lab/change-set --state /srv/lab/private
-   ```
-
-2. 一次性把 `dfs-development.cjs` 放到 Windows 独立工具目录。在 PowerShell 里核对文件摘要和 Linux 终端给出的 `publicKey`，不要从共享目录取公钥。示例假设 `Z:\change-set` 指向上面的产物目录，`D:\dfs-lab` 尚不存在。
-
-   ```powershell
-   Get-FileHash .\dfs-development.cjs -Algorithm SHA256
-   node .\dfs-development.cjs --root D:\dfs-lab --name edit --source Z:\change-set --public-key "<带填充的标准 base64 公钥>"
-   ```
-
-3. 用单独的浏览器配置打开终端给出的本机配对链接，勿转发链接或记录配对码。端口首次自动分配。已配对的 `GET /api/session` 应返回 `host.name` 为 `[DEV] edit`，`host.version` 与终端当前版本相同。复开只需 `node .\dfs-development.cjs --root D:\dfs-lab`，没有共享时仍会核验并运行上次提交的版本。
-4. 在 `D:\dfs-lab\projects\新品演示` 准备独立工程副本。只复制必需的工程和素材，核对真实路径和引用，排除链接、凭据、助手会话和用户数据。用两个目录中的同名素材核对预览、取帧、检查和短片输出，记录渲染器实际选用的设备和文件位置。软件渲染不算显卡验收。
-5. Linux 分别改工作台界面和后台，每次只重跑第 1 步的 `node scripts/dev-source.ts` 命令。核对变更数、页面刷新、服务 PID 和已配对的版本。界面变化沿用进程，后台变化等出片等任务结束后重启。可在取文件时暂停共享，再恢复并核对续传。核验或试起失败应保留旧版本，修复后输入 `retry` 或提供更高版本。
-6. 输入 `stop` 停止同步，待已经开始的切换完成后再发一个版本，核对运行版本不再变化。输入 `quit` 或按 Ctrl+C 等空闲后退出。核对正式安装、登录项、库、登录、原工程和更新设置保持原样。更换来源另选全新目录。
 
 ## 常驻服务包
 

@@ -47,6 +47,9 @@ html {
 .panel-mark .board-row-actions {
   margin-inline-start: -5px;
 }
+.panel-table:not([data-read]) .panel-row[data-focused] .board-row-actions [data-testid="row-menu"] {
+  opacity: 1;
+}
 .panel-media {
   height: 74px;
 }
@@ -112,6 +115,7 @@ html {
     grid-row: auto;
   }
   .panel-mark {
+    flex-wrap: wrap;
     flex-direction: row;
     align-items: center;
     gap: 10px;
@@ -123,10 +127,21 @@ html {
   .panel-mark .board-row-actions {
     margin-inline: auto -5px;
   }
-  .panel-visual {
-    color: var(--muted-foreground);
+  .material-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .material-actions {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin-top: 0;
+    white-space: nowrap;
   }
   .panel-media {
+    flex: 1;
+    min-width: 0;
     height: 56px;
     grid-template: 1fr / none;
     grid-auto-flow: column;

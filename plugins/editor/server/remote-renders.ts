@@ -66,7 +66,7 @@ const hostClient = new HostClient({ hostUrl, token })
 async function ask<T>(action: RemoteRenderAction, extra: Omit<RemoteRendersRequest, 'action'> = {}) {
   let reply: RemoteRendersReply
   try {
-    const res = await hostClient.host(HOST_REMOTE_RENDERS_PATH, {
+    const res = await hostClient.get(HOST_REMOTE_RENDERS_PATH, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action, ...extra }),

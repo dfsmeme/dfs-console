@@ -15,6 +15,7 @@ import {
 } from '@dfs/ui/lib/fullscreen'
 import { onHostHidden } from '@dfs/ui/lib/host'
 import { useCopy } from '@dfs/ui/lib/language'
+import { useTicker } from '@dfs/ui/lib/use-ticker'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronFirst, Pause, Play, Repeat, StepBack, StepForward, UnfoldHorizontal } from 'lucide-react'
 import {
@@ -49,21 +50,6 @@ export interface PlayerHandle {
   toggle: () => void
   step: (frames: 1 | -1) => void
   pause: () => void
-}
-
-function useTicker(element: HTMLMediaElement | null, playing: boolean, onTick: (time: number) => void) {
-  const tick = useRef(onTick)
-  tick.current = onTick
-  useEffect(() => {
-    if (!playing || !element) return
-    let frame = 0
-    const run = () => {
-      tick.current(element.currentTime)
-      frame = requestAnimationFrame(run)
-    }
-    frame = requestAnimationFrame(run)
-    return () => cancelAnimationFrame(frame)
-  }, [element, playing])
 }
 
 function SegmentBand({ span, range }: { span: FittedSegment; range: ScrubRange }) {

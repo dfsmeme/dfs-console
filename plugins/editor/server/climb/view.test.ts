@@ -40,7 +40,7 @@ afterEach(() => rmSync(work, { recursive: true, force: true }))
 function views() {
   return new ClimbViews({
     host: {
-      host: async (hostPath: string, init?: RequestInit) => {
+      get: async (hostPath: string, init?: RequestInit) => {
         calls.push(`${init?.method ?? 'GET'} ${hostPath}`)
         if (hostPath === HOST_CLIMBS_PATH) return Response.json({ climbs: [{ id: 'climb_1' }] })
         if (hostPath.endsWith('/checkout')) return Response.json({ root: checkoutRoot })

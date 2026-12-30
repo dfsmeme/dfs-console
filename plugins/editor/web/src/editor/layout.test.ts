@@ -4,7 +4,6 @@ import {
   sheetSplit,
   sidePanelMode,
   sidePanelWidth,
-  stagePadding,
   storedHeight,
   storedShare,
   timelinePanelHeight,
@@ -68,14 +67,7 @@ describe('预览和时间线的高度', () => {
 
   it('画面被宽度卡住时，多出来的高度给时间线，预览的高度跟着画面比例', () => {
     const height = timelinePanelHeight({ ...base, stageWidth: 640 })
-    expect(height).toBe(Math.round(705 - (640 - 32) * (9 / 16) - 32))
-  })
-
-  it('手机上边距收小', () => {
-    expect(stagePadding(390)).toBe(8)
-    expect(stagePadding(750)).toBe(16)
-    const height = timelinePanelHeight({ stored: null, available: 700, chrome: 118, stageWidth: 390, aspect: 9 / 16 })
-    expect(height).toBe(Math.round(582 - 374 * (9 / 16) - 16))
+    expect(height).toBe(Math.round(705 - (640 - 16) * (9 / 16) - 16))
   })
 
   it('面板在时间线那块里时，默认给时间线多一些高度，面板不至于太矮', () => {
@@ -92,14 +84,6 @@ describe('预览和时间线的高度', () => {
     expect(timelinePanelHeight({ ...short, panelBelow: true })).toBe(342 - 160)
   })
 
-  it('工作面板里的剪辑（719 宽）选中片段时，画面保持整宽、按高度放，面板有 58% 的高度', () => {
-    const workbench = { stored: null, available: 804, chrome: 78, stageWidth: 719, aspect: 9 / 16 }
-    const timeline = timelinePanelHeight({ ...workbench, panelBelow: true })
-    expect(timeline).toBe(Math.round(726 * 0.58))
-    const pictureHeight = 726 - timeline - 32
-    expect(pictureHeight / (9 / 16)).toBeGreaterThan(450)
-  })
-
   it('拖过的高度优先，但给预览留出至少 160px', () => {
     expect(timelinePanelHeight({ ...base, stageWidth: 750, stored: 400 })).toBe(400)
     expect(timelinePanelHeight({ ...base, stageWidth: 750, stored: 700 })).toBe(705 - 160)
@@ -109,13 +93,13 @@ describe('预览和时间线的高度', () => {
   it('时间线不比它的内容高，多出来的还给预览，画面跟着变大；画面被宽度卡住时预览只留画面的高度，内容矮也不还给预览（还回去只是画面上下多出灰边）', () => {
     expect(timelinePanelHeight({ ...base, stageWidth: 1400, content: 200 })).toBe(200)
     expect(timelinePanelHeight({ ...base, stageWidth: 750, content: 200 })).toBe(
-      Math.round(705 - (750 - 32) * (9 / 16) - 32),
+      Math.round(705 - (750 - 16) * (9 / 16) - 16),
     )
     const phone = { stored: null, available: 700, chrome: 118, stageWidth: 390, aspect: 9 / 16 }
     expect(timelinePanelHeight({ ...phone, content: 230 })).toBe(timelinePanelHeight(phone))
     expect(timelinePanelHeight({ ...phone, content: 900 })).toBe(timelinePanelHeight(phone))
     const wide = { stored: null, available: 984, chrome: 90, stageWidth: 997, aspect: 9 / 16 }
-    const picture = (997 - 32) * (9 / 16) + 32
+    const picture = (997 - 16) * (9 / 16) + 16
     expect(timelinePanelHeight({ ...wide, content: 288 })).toBe(Math.round(894 - picture))
   })
 
@@ -196,17 +180,5 @@ describe('打开时时间线按上一次扫完的内容排', () => {
     expect(storedHeight('')).toBeNull()
     expect(storedHeight('abc')).toBeNull()
     expect(storedHeight('0')).toBeNull()
-  })
-
-  it('还没扫完时不按内容收：时间线先拿默认的高度，扫完只会变矮、预览只会变大，不会被挤小', () => {
-    const wide = { stored: null, available: 852, chrome: 86, stageWidth: 1200, aspect: 9 / 16 }
-    const before = timelinePanelHeight({ ...wide, content: null })
-    const after = timelinePanelHeight({ ...wide, content: 290 })
-    expect(after).toBeLessThanOrEqual(before)
-    expect(after).toBe(290)
-    const workbench = { stored: null, available: 852, chrome: 86, stageWidth: 636, aspect: 9 / 16 }
-    expect(timelinePanelHeight({ ...workbench, content: 290 })).toBe(
-      timelinePanelHeight({ ...workbench, content: null }),
-    )
   })
 })

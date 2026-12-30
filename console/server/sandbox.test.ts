@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DeviceSummary } from '../shared/api.ts'
 import { SESSION_MAX_AGE_SECONDS } from './cookies.ts'
 import { forwardRequestHeaders } from './plugins/proxy.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
 import {
   addProject,
   connectWebSocket,
@@ -11,8 +12,6 @@ import {
   echoPlugin,
   makeVideoRepo,
   pairCookie,
-  startTestConsole,
-  type TestConsole,
   until,
 } from './testing.ts'
 

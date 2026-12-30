@@ -26,56 +26,23 @@ import { manageAgentsCopy } from '../../copy/components/settings/manage-agents'
 import { providerSettingsCopy } from '../../copy/components/settings/provider-settings'
 import { useCopy } from '../../lib/language'
 import { AccentColorPicker } from './accent-color-picker'
-import { EnabledSwitch, RemoveAgent, StatusDot, useActionError } from './agent-controls'
+import { AgentStatus, EnabledSwitch, RemoveAgent, useActionError } from './agent-controls'
 import { ClaudeAuthSection } from './claude-auth-settings'
 import { CodexAccountSection } from './codex-account'
 import { ProviderEnvironmentRow } from './provider-environment'
 import { ProviderModelsSection } from './provider-models'
-import { agentState, neverSignedIn, providerVersionLabel } from './provider-status'
+import { providerVersionLabel } from './provider-status'
 import { ProviderRefreshActions, VersionAdvisory } from './provider-updates'
-import { RedactedText } from './redacted-text'
 import { SettingFieldRow } from './setting-field'
 import { SettingsRow, SettingsSection } from './settings-layout'
 
 function StatusContent({ status, enabled }: { status: ProviderStatus | undefined; enabled: boolean }) {
-  const copy = useCopy(providerSettingsCopy)
-
   const home = useCachedProjectList()?.home ?? null
   const executable = status?.executable ? tildePath(status.executable, home) : null
-  const { headline, detail } = agentState(status, enabled)
-  const reason = neverSignedIn(status) ? null : detail
-  const email = enabled && status?.enabled && status.loggedIn && !status.preparing ? status.account?.email : null
-  const plan = status?.account?.plan
   const update = status?.update
   return (
     <>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-        {email ? (
-          <>
-            <span className="min-w-0 max-w-full">
-              <StatusDot status={status} enabled={enabled} />
-              {copy.signedInAs}{' '}
-              <RedactedText
-                key={email}
-                value={email}
-                label={copy.toggleEmail}
-                className="max-w-full truncate aria-pressed:whitespace-normal aria-pressed:break-all aria-pressed:text-start"
-              />
-            </span>
-            {plan ? <span>· {plan}</span> : null}
-            {reason ? (
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                · <ErrorText text={reason} />
-              </span>
-            ) : null}
-          </>
-        ) : (
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <StatusDot status={status} enabled={enabled} />
-            <ErrorText text={reason ?? headline} />
-          </span>
-        )}
-      </div>
+      <AgentStatus status={status} enabled={enabled} />
       {executable ? (
         <p className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/80" title={executable}>
           {executable}
@@ -166,6 +133,7 @@ export function ProviderSettingsPanel({
       </SettingsSection>
       {id === 'codex' ? (
         <CodexAccountSection
+          enabled={preferences.enabled && !!status?.enabled}
           auth={status?.codexAuth}
           local={snapshot.canSelectCodexLocal ? status?.codexLocal : undefined}
         />

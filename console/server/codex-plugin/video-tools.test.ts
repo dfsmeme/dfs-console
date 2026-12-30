@@ -8,20 +8,22 @@ import {
   type ElicitResult,
 } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { PanelBinding } from '../../shared/codex-panel.ts'
 import { CODEX_TOOLS } from './allowed.ts'
-import { type Workbench, workbenchServer } from './mcp.ts'
+import { OPEN_TOOL, type Workbench, workbenchServer } from './mcp.ts'
 import { START_TOOL } from './page.ts'
 import { appOnly, type CodexBackend } from './tool-module.ts'
 import type { CodexCaller, ProjectAccess } from './tools.ts'
 import { LIST_CHANGES, LIST_PROJECTS, RELEASE_PROJECT, UNDO_CHANGE, USE_PROJECT } from './video-tools.ts'
 
-const ready: Workbench = { state: 'ready', name: '书房', language: 'zh', embedOrigin: null, projects: [] }
 const PROJECTS = [
   { id: 'prj_1', name: '测评' },
   { id: 'prj_2', name: '开箱' },
 ]
+const ready: Workbench = { state: 'ready', name: '书房', language: 'zh', embedOrigin: null, projects: PROJECTS }
 
 let granted: Map<string, ProjectAccess>
+let bound: PanelBinding
 let sent: { name: string; caller: CodexCaller; project: string; args: Record<string, unknown>; requestId: unknown }[]
 let asked: ElicitRequest['params'][]
 let confirms: string[]
@@ -29,6 +31,7 @@ let workbench: Workbench
 
 beforeEach(() => {
   granted = new Map()
+  bound = { project: null, origin: null, near: [] }
   sent = []
   asked = []
   confirms = []
@@ -36,8 +39,14 @@ beforeEach(() => {
 })
 afterEach(() => setAmbientLanguage('zh'))
 
-const listed = (caller: CodexCaller) =>
-  PROJECTS.map((project) => ({ ...project, access: granted.get(`${caller.thread} ${project.id}`) ?? null }))
+const listed = (caller: CodexCaller) => ({
+  projects: PROJECTS.map((project) => ({
+    ...project,
+    access: granted.get(`${caller.thread} ${project.id}`) ?? null,
+  })),
+  bound,
+  own: true,
+})
 const backend: CodexBackend = {
   projects: async (caller) => listed(caller),
   grant: async (caller, project, access) => {
@@ -48,6 +57,11 @@ const backend: CodexBackend = {
     granted.delete(`${caller.thread} ${project}`)
     return listed(caller)
   },
+  bind: async (caller, project, { origin = 'chosen' } = {}) => {
+    bound = { project, origin: project ? origin : 'none', near: [] }
+    return listed(caller)
+  },
+  create: async (caller) => listed(caller),
   tool: async (caller, project, name, args, { requestId } = {}) => {
     sent.push({ name, caller, project, args, requestId })
     return { content: [{ type: 'text', text: '好' }] }
@@ -57,9 +71,14 @@ const backend: CodexBackend = {
     if (confirms.length && !confirmed) return { state: 'confirm', items: confirms }
     return { state: 'undone', change: 'chg_1', what: '片头' }
   },
+  guide: async (_caller, topic, project) => `${topic ?? '目录'} ${project ?? '无项目'}`,
 }
 
-async function connect(answer?: (params: ElicitRequest['params']) => ElicitResult) {
+async function connect(
+  answer?: (params: ElicitRequest['params']) => ElicitResult,
+  cwd = '/',
+  host: string | null = '/',
+) {
   const server = workbenchServer(
     {
       read: async () => workbench,
@@ -71,6 +90,7 @@ async function connect(answer?: (params: ElicitRequest['params']) => ElicitResul
     },
     '1.0.0',
     backend,
+    { cwd, host: Promise.resolve(host) },
   )
   const [a, b] = InMemoryTransport.createLinkedPair()
   const client = new Client(
@@ -101,6 +121,13 @@ const call = async (
 }
 
 describe('给 Codex 对话的工具', () => {
+  it('专业做法不写项目也能读，不弹确认', async () => {
+    const client = await connect()
+    expect((await call(client, 'get_guide')).text).toBe('目录 无项目')
+    expect((await call(client, 'get_guide', { topic: 'storyboard', project: 'prj_1' })).text).toBe('storyboard prj_1')
+    expect(asked).toEqual([])
+  })
+
   it('工作台没启动也列得全，每个业务工具都要写项目，写入带重试编号，中英文都有', async () => {
     workbench = { state: 'stopped', embedOrigin: null }
     for (const language of ['zh', 'en'] as const) {
@@ -132,14 +159,14 @@ describe('给 Codex 对话的工具', () => {
     expect(sent).toEqual([
       {
         name: 'get_edit',
-        caller: { thread: 'thread-a', turn: 'turn-1', call: 'call-1' },
+        caller: { thread: 'thread-a', turn: 'turn-1', call: 'call-1', cwd: null, forkedFrom: null, own: true },
         project: 'prj_1',
         args: {},
         requestId: null,
       },
       {
         name: 'edit_layers',
-        caller: { thread: 'thread-b', turn: 'turn-1', call: 'call-2' },
+        caller: { thread: 'thread-b', turn: 'turn-1', call: 'call-2', cwd: null, forkedFrom: null, own: true },
         project: 'prj_2',
         args: { revision: 'r' },
         requestId: 'x1',
@@ -153,6 +180,64 @@ describe('给 Codex 对话的工具', () => {
     const client = await connect()
     expect((await call(client, START_TOOL)).isError).toBe(true)
     expect((await call(client, START_TOOL, {}, meta('thread-a', null))).isError).toBeUndefined()
+  })
+})
+
+describe('对话用哪个项目', () => {
+  it('目录和派生来源照宿主给的转，参数里写的不算；一个进程见过两个对话就不用目录', async () => {
+    const client = await connect(undefined, '/work/one')
+    const forked = { ...meta(), 'x-codex-turn-metadata': { turn_id: 't', forked_from_thread_id: 'thread-0' } }
+    await call(client, 'get_edit', { project: 'prj_1', cwd: '/x', forkedFrom: 'y' }, forked)
+    await call(client, 'get_edit', { project: 'prj_1' }, meta('thread-b'))
+    await call(client, 'get_edit', { project: 'prj_1' })
+    expect(sent.map(({ caller: { cwd, forkedFrom } }) => [cwd, forkedFrom])).toEqual([
+      ['/work/one', 'thread-0'],
+      [null, null],
+      [null, null],
+    ])
+  })
+
+  it('目录和 Codex 程序自己的一样或查不到时，不算单独的对话，助手调过才算', async () => {
+    const seen = async (host: string | null, cwd: string, callId: string | null) => {
+      sent = []
+      const client = await connect(undefined, cwd, host)
+      await call(client, 'get_edit', { project: 'prj_1' }, meta('thread-a', callId))
+      return sent.map(({ caller: { cwd, own } }) => [cwd, own])
+    }
+    expect(await seen('/', '/', null)).toEqual([[null, false]])
+    expect(await seen(null, '/work/one', null)).toEqual([[null, false]])
+    expect(await seen('/', '/work/one', null)).toEqual([['/work/one', true]])
+    expect(await seen('/', '/', 'call-1')).toEqual([[null, true]])
+  })
+
+  it('助手打开项目时，没选过的直接用，选过别的或说了不选的留给用户点，宿主重放时不再动', async () => {
+    const client = await connect()
+    const open = async (project: string, _meta = meta()) =>
+      (await call(client, OPEN_TOOL, { project }, _meta)).structuredContent
+    expect(await open('prj_1', meta('thread-a', null))).toMatchObject({ project: 'prj_1' })
+    expect(bound.project).toBeNull()
+    expect(await open('prj_1')).toMatchObject({ project: 'prj_1' })
+    expect(bound).toMatchObject({ project: 'prj_1', origin: 'opened' })
+    const other = await open('prj_2')
+    expect(other).toMatchObject({ path: '/', wanted: { project: 'prj_2' } })
+    expect(other).not.toHaveProperty('project')
+    bound = { project: null, origin: 'none', near: [] }
+    expect(await open('prj_1')).toMatchObject({ wanted: { project: 'prj_1' } })
+    expect(bound.project).toBeNull()
+  })
+
+  it('要改别的项目时，有旧授权也要用户确认换过去，只看不用', async () => {
+    const access = { scope: 'edit', library: false } as const
+    granted.set('thread-a prj_1', access)
+    granted.set('thread-a prj_2', access)
+    bound = { project: 'prj_1', origin: 'chosen', near: [] }
+    const client = await connect(() => ({ action: 'accept', content: { access: 'edit' } }))
+    await call(client, USE_PROJECT, { project: 'prj_1', access: 'edit' })
+    await call(client, USE_PROJECT, { project: 'prj_2', access: 'read' })
+    expect(asked).toEqual([])
+    await call(client, USE_PROJECT, { project: 'prj_2', access: 'edit' })
+    expect(asked[0]?.message).toContain('不再改「测评」')
+    expect((await call(client, LIST_PROJECTS)).text).toContain('prj_1 | 已授权 edit | 这个对话当前的项目')
   })
 })
 

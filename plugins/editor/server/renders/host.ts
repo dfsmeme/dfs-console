@@ -44,7 +44,7 @@ export function hostRenderLibrary(host: HostClient): RenderLibrary {
       return reply?.asset?.id === id ? RenderOrigin.array().parse(reply.asset.renders) : []
     },
     store: async (request) => {
-      const res = await host.call(null, ASSETS_PLUGIN_ID, ASSET_API.renders, {
+      const res = await host.callPlugin(null, ASSETS_PLUGIN_ID, ASSET_API.renders, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(request),
@@ -61,7 +61,7 @@ export function selfKeepAlive(host: HostClient, projectId: () => Promise<string 
     void (async () => {
       const id = await projectId()
       if (!id) return
-      const res = await host.call(id, EDITOR_PLUGIN_ID, 'api/health').catch(() => null)
+      const res = await host.callPlugin(id, EDITOR_PLUGIN_ID, 'api/health').catch(() => null)
       await res?.body?.cancel().catch(() => {})
     })()
   }

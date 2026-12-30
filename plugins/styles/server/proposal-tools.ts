@@ -9,6 +9,7 @@ import {
   type StyleTier,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { errorResult, jsonResult } from '@dfs/plugin-server/mcp'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   CAPTION_LIMIT,
@@ -161,14 +162,6 @@ export function proposalTools(): Tool[] {
       annotations: { title: copyOf(toolTitlesCopy).listStyleProposals, ...READ_ONLY },
     },
   ]
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
-}
-
-function json(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
 }
 
 function str(value: unknown) {
@@ -391,10 +384,10 @@ export async function proposeStyleChanges(
     refused,
     note: result.proposals.length ? say().k4 : say().k3,
   }
-  if (!result.batch || !result.proposals.length) return json(body)
+  if (!result.batch || !result.proposals.length) return jsonResult(body)
   const title = say().k2(style.name, result.proposals.length)
   return {
-    ...json(body),
+    ...jsonResult(body),
     _meta: cardMeta({ window: STYLES_PLUGIN_ID, params: { [PROPOSAL_CARD_PARAM]: result.batch }, title }),
   }
 }
@@ -406,7 +399,7 @@ export function listStyleProposals(library: Library, fields: Record<string, unkn
   if (fields.status !== undefined && !PROPOSAL_STATUSES.includes(status))
     return errorResult(say().k54(PROPOSAL_STATUSES.join(say().k0)))
   const proposals = library.proposals({ ...(id ? { styleId: id } : {}), ...(status ? { status } : {}) })
-  return json({
+  return jsonResult({
     total: proposals.length,
     proposals: proposals.map((proposal) => ({
       ...brief(proposal),

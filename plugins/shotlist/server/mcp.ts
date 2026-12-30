@@ -18,9 +18,10 @@ import {
 } from '@dfs/contracts'
 import { withRemoteAdoption } from '@dfs/plugin-server/adopt'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { answerMcp, errorResult, jsonResult, tool } from '@dfs/plugin-server/mcp'
+import { type Op, only } from '@dfs/plugin-server/ops'
 import { type AgentTurn, agentTurnOf } from '@dfs/plugin-server/turns'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
   CallToolRequestSchema,
   type CallToolResult,
@@ -34,7 +35,6 @@ import { fieldChanges } from './context-text.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { frameRefs } from './frame-html.ts'
 import { keyframeFormat, mcpInstructions } from './mcp-guide.ts'
-import type { Op } from './ops.ts'
 import { keptThrough } from './relay.ts'
 import type { Service } from './service.ts'
 
@@ -75,29 +75,6 @@ function schemas() {
     effect: { type: ['string', 'null'], description: say().effect },
   } as const
   return { TEXT, IDS, VERSION, SHOT_FIELDS, MOTION_FIELDS }
-}
-
-function tool(
-  name: string,
-  title: string,
-  description: string,
-  properties: Record<string, object>,
-  required: string[],
-  hints: { readOnly?: boolean; destructive?: boolean } = {},
-): Tool {
-  return {
-    name,
-    title,
-    description,
-    inputSchema: { type: 'object', properties, required, additionalProperties: false },
-    annotations: {
-      title,
-      readOnlyHint: hints.readOnly ?? false,
-      destructiveHint: hints.destructive ?? false,
-      idempotentHint: hints.readOnly ?? false,
-      openWorldHint: false,
-    },
-  }
 }
 
 export function toolsFor(): Tool[] {
@@ -214,14 +191,6 @@ export function toolsFor(): Tool[] {
 
 type Args = Record<string, unknown>
 
-function textResult(value: unknown, meta: Record<string, unknown> | null = null): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], ...(meta ? { _meta: meta } : {}) }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
-}
-
 class ToolError extends Error {}
 
 function str(args: Args, field: string): string {
@@ -234,10 +203,6 @@ function int(args: Args, field: string): number {
   const value = args[field]
   if (typeof value !== 'number' || !Number.isInteger(value)) throw new ToolError(say().needInt(field))
   return value
-}
-
-function only(args: Args, fields: readonly string[]) {
-  return Object.fromEntries(fields.filter((field) => args[field] !== undefined).map((field) => [field, args[field]]))
 }
 
 function ids(args: Args, field: string): string[] {
@@ -277,7 +242,7 @@ export class ShotListTools {
       case TOOL.getShotList:
         await this.#service.refreshStoryboard()
         await this.#service.refreshEffects()
-        return textResult(this.#shotList())
+        return jsonResult(this.#shotList())
       case TOOL.getShots:
         await this.#service.refreshStoryboard()
         return this.#getShots(ids(args, 'ids'))
@@ -602,7 +567,7 @@ export class ShotListTools {
     const targets = this.#targets(wanted)
     const shown = targets.slice(0, READ_LIMIT)
     const { width, height } = this.#service.board
-    return textResult({
+    return jsonResult({
       size: { width, height },
       shots: shown.map((shot) => {
         const used = new Map<string, { ref: string; name: string }>()
@@ -702,7 +667,7 @@ export class ShotListTools {
     const created = firstAdded
       ? createdMeta([{ window: SHOTLIST_PLUGIN_ID, params: { [SHOTLIST_SHOT_PARAM]: firstAdded.id } }])
       : null
-    return textResult(
+    return jsonResult(
       {
         ok: true,
         version: list.version,
@@ -810,9 +775,9 @@ export class ShotListTools {
     if (versions.length === 0) return errorResult(say().noHistory(id))
     if (args.version !== undefined) {
       const found = versions.find((item) => item.version === args.version)
-      return found ? textResult(found) : errorResult(say().noVersion(id, String(args.version)))
+      return found ? jsonResult(found) : errorResult(say().noVersion(id, String(args.version)))
     }
-    return textResult({
+    return jsonResult({
       id,
       versions: versions.map(({ version, by, at }) => ({
         version,
@@ -852,16 +817,6 @@ export function createMcpHandler(service: Service, version = '0.0.0') {
     )
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor() }))
     server.setRequestHandler(CallToolRequestSchema, (call) => tools.call(call.params.name, call.params.arguments))
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    })
-    await server.connect(transport)
-    try {
-      return await transport.handleRequest(request)
-    } finally {
-      await transport.close().catch(() => {})
-      await server.close().catch(() => {})
-    }
+    return answerMcp(server, request)
   }
 }

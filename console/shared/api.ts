@@ -209,6 +209,7 @@ export interface TailnetIdentity {
 }
 
 export interface Reachability {
+  https?: { port: number; locked: boolean; suggestion?: number; warning?: string }
   addresses: ConsoleAddress[]
   tailnet: TailnetIdentity | null
 }

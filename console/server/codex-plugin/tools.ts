@@ -13,6 +13,7 @@ import {
   PLUGIN_TOKEN_HEADER,
   parseCodexThread,
   pluginBase,
+  STORYBOARD_MAIN_STYLE_PATH,
   subjectOf,
   TOOL_WRITES_HEADER,
   type ToolFileWrite,
@@ -21,25 +22,34 @@ import {
 } from '@dfs/contracts'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
+import type { CreateProjectResponse } from '../../shared/api.ts'
+import type { PanelBinding } from '../../shared/codex-panel.ts'
 import { projectLabel } from '../../shared/project-title.ts'
 import { codexToolsText } from '../agent-text/codex-plugin/tools.ts'
 import type { Checkpoints } from '../checkpoints/checkpoints.ts'
 import type { Listing } from '../checkpoints/shadow-repo.ts'
 import { applyUndo, planUndo } from '../checkpoints/undo.ts'
 import type { ControlAction } from '../control-socket.ts'
+import { codexPanelCopy } from '../copy/codex-panel.ts'
 import type { Database } from '../db.ts'
 import { randomToken } from '../hash.ts'
 import { isGlobal, type PluginHost } from '../plugins/host.ts'
 import type { HostThreads } from '../plugins/host-api.ts'
 import type { PluginTurnSource } from '../plugins/turn-undo.ts'
+import { projectEngineOf } from '../projects.ts'
 import { fileHash, RemoteError } from '../remote/files.ts'
 import { digestOf, type RemoteWrites } from '../remote/writes.ts'
+import type { AgentSource } from '../threads/agent-instructions.ts'
 import { ACCESS_SCOPES, ACCESS_VERSION, type AccessScope, CODEX_TOOLS, type CodexTool, covers } from './allowed.ts'
+import { type BindHow, CodexBindings } from './bindings.ts'
+import { codexGuide, GENERAL_TOPIC } from './guide.ts'
+import { PluginLink } from './plugin-link.ts'
 
 export const CODEX_ACCESS_ACTION = 'codex-access'
 export const CODEX_CALL_ACTION = 'codex-call'
 export const CODEX_CHANGES_ACTION = 'codex-changes'
 export const CODEX_UNDO_ACTION = 'codex-undo'
+export const CODEX_GUIDE_ACTION = 'codex-guide'
 
 const PEER = 'codex'
 const READ_TIMEOUT_MS = 5 * 60_000
@@ -54,8 +64,12 @@ const Caller = z.object({
   thread: Thread.nullable(),
   turn: z.string().max(100).nullable().default(null),
   call: z.string().max(200).nullable().default(null),
+  cwd: z.string().max(4096).nullable().default(null),
+  forkedFrom: Thread.nullable().default(null).catch(null),
+  own: z.boolean().default(true),
 })
 const Project = z.string().max(100)
+const OwnStyles = z.object({ main: z.string().nullable(), brandIds: z.array(z.string()) })
 const Scope = z.enum(ACCESS_SCOPES)
 const AccessBody = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list'), caller: Caller }),
@@ -67,6 +81,19 @@ const AccessBody = z.discriminatedUnion('action', [
     library: z.boolean().default(false),
   }),
   z.object({ action: z.literal('revoke'), caller: Caller, project: Project }),
+  z.object({
+    action: z.literal('bind'),
+    caller: Caller,
+    project: Project.nullable(),
+    origin: z.enum(['chosen', 'opened']).default('chosen'),
+    carry: z.boolean().default(false),
+  }),
+  z.object({
+    action: z.literal('create'),
+    caller: Caller,
+    slug: z.string().max(200),
+    title: z.string().max(1000),
+  }),
 ])
 const CallBody = z.object({
   version: z.number(),
@@ -79,6 +106,13 @@ const CallBody = z.object({
 const ChangesBody = z.object({ caller: Caller, project: Project })
 const UndoBody = ChangesBody.extend({ change: z.string().max(100).nullable().default(null), confirmed: z.boolean() })
 
+const GuideBody = z.object({
+  caller: Caller,
+  topic: z.string().min(1).max(100).default(GENERAL_TOPIC),
+  project: Project.nullable().default(null),
+})
+
+export type { BindHow } from './bindings.ts'
 export type CodexCaller = z.infer<typeof Caller>
 
 export interface ProjectAccess {
@@ -90,6 +124,13 @@ export interface CodexProject {
   id: string
   name: string
   access: ProjectAccess | null
+}
+
+export interface CodexListing {
+  projects: CodexProject[]
+  bound: PanelBinding
+  own: boolean
+  created?: string
 }
 
 export interface CodexChange {
@@ -124,6 +165,8 @@ export interface CodexToolsDeps {
   writes: Pick<RemoteWrites, 'once' | 'exclusive'>
   turns: PluginTurnSource
   checkpoints: Pick<Checkpoints, 'repo'>
+  create: (project: { slug: string; title: string }) => Promise<CreateProjectResponse>
+  sources: () => readonly AgentSource[]
   now?: () => number
 }
 
@@ -153,9 +196,13 @@ function changeRef(thread: string, change: string, side: 'before' | 'after') {
 
 export class CodexTools {
   readonly #deps: CodexToolsDeps
+  readonly #link: PluginLink
+  readonly #bindings: CodexBindings
 
   constructor(deps: CodexToolsDeps) {
     this.#deps = deps
+    this.#link = new PluginLink({ host: deps.host, projects: () => deps.projects.list() })
+    this.#bindings = new CodexBindings({ db: deps.db, projects: deps.projects, now: () => this.#now })
   }
 
   get #now() {
@@ -164,12 +211,15 @@ export class CodexTools {
 
   actions(): Record<string, ControlAction> {
     return {
-      [CODEX_ACCESS_ACTION]: (body) => {
+      [CODEX_ACCESS_ACTION]: async (body) => {
         const input = AccessBody.parse(body)
         if (input.action === 'grant')
           this.grant(input.caller, input.project, { scope: input.scope, library: input.library })
         if (input.action === 'revoke') this.revoke(input.caller, input.project)
-        return { projects: this.projects(input.caller) }
+        if (input.action === 'bind') this.bind(input.caller, input.project, input)
+        if (input.action !== 'create') return this.listing(input.caller)
+        const created = await this.create(input.caller, { slug: input.slug, title: input.title })
+        return { ...this.listing(input.caller), created }
       },
       [CODEX_CALL_ACTION]: (body, signal) => {
         const input = CallBody.parse(body)
@@ -184,7 +234,27 @@ export class CodexTools {
         const { caller, project, change, confirmed } = UndoBody.parse(body)
         return this.undo(caller, project, change, confirmed)
       },
+      [CODEX_GUIDE_ACTION]: (body) => {
+        const { caller, topic, project } = GuideBody.parse(body)
+        return { text: this.guide(caller, topic, project) }
+      },
     }
+  }
+
+  listing(caller: CodexCaller): CodexListing {
+    return { projects: this.projects(caller), bound: this.#bindings.current(caller), own: this.#own(caller) }
+  }
+
+  bind(caller: CodexCaller, projectId: string | null, how?: BindHow) {
+    if (projectId !== null) this.#project(projectId)
+    this.#bindings.bind(this.#conversation(caller), projectId, how)
+  }
+
+  async create(caller: CodexCaller, project: { slug: string; title: string }) {
+    const made = await this.#deps.create(project)
+    if (!made.ok) throw new Error([made.error, made.cleanup].filter(Boolean).join('\n'))
+    if (this.#own(caller)) this.bind(caller, made.id)
+    return made.id
   }
 
   projects(caller: CodexCaller): CodexProject[] {
@@ -199,19 +269,28 @@ export class CodexTools {
   }
 
   grant(caller: CodexCaller, projectId: string, access: ProjectAccess) {
-    const thread = this.#thread(caller)
+    const thread = this.#conversation(caller)
     this.#project(projectId)
     this.#deps.db
       .prepare(
         'INSERT OR REPLACE INTO codex_access (thread, project_id, scope, library, version, granted_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run(thread, projectId, access.scope, access.library ? 1 : 0, ACCESS_VERSION, this.#now)
+    const { project } = this.#bindings.current(caller)
+    if (project !== projectId && (project === null || access.scope !== 'read')) this.bind(caller, projectId)
   }
 
   revoke(caller: CodexCaller, projectId: string) {
     this.#deps.db
       .prepare('DELETE FROM codex_access WHERE thread = ? AND project_id = ?')
       .run(this.#thread(caller), projectId)
+  }
+
+  guide(caller: CodexCaller, topic: string, projectId: string | null) {
+    if (projectId === null) return codexGuide(this.#deps.sources(), topic, null)
+    this.#allowed(caller, projectId, 'read')
+    const { dir } = this.#project(projectId)
+    return codexGuide(this.#deps.sources(), topic, { dir, engine: projectEngineOf(dir) })
   }
 
   threads(threads: HostThreads): HostThreads {
@@ -351,6 +430,16 @@ export class CodexTools {
     return row
   }
 
+  #own({ thread, own }: CodexCaller) {
+    return thread !== null && (own || this.#bindings.knows(thread))
+  }
+
+  #conversation(caller: CodexCaller) {
+    const thread = this.#thread(caller)
+    if (!this.#own(caller)) throw new Error(copyOf(codexPanelCopy).draft)
+    return thread
+  }
+
   #thread(caller: CodexCaller) {
     if (!caller.thread) throw new Error(say().noThread)
     return caller.thread
@@ -375,6 +464,10 @@ export class CodexTools {
     const access = this.#access(thread, projectId)
     if (!access) throw new Error(say().noAccess(name))
     if (!covers(access.scope, scope)) throw new Error(say().needScope(name, scope))
+    if (scope !== 'read') {
+      const { project } = this.#bindings.current(caller)
+      if (project !== projectId) throw new Error(say().otherProject(name, project && this.#project(project).name))
+    }
     return { thread, access }
   }
 
@@ -397,9 +490,15 @@ export class CodexTools {
       throw new Error(say().remoteAsset)
     if (name === 'get_topic') return { purpose: 'make' }
     if (allowed().library) return rest
+    if (name === 'get_usage' && !(await this.#ownStyle(projectId, rest.id))) throw new Error(say().needLibrary)
     const ids = new Set(strings(rest).flatMap((text) => text.match(new RegExp(ASSET_ID_PATTERN, 'g')) ?? []))
     for (const id of ids) if (!(await this.#inProject(thread, projectId, id))) throw new Error(say().otherAsset(id))
     return rest
+  }
+
+  async #ownStyle(projectId: string, id: unknown) {
+    const { main, brandIds } = await this.#link.json(OwnStyles, projectId, 'storyboard', STORYBOARD_MAIN_STYLE_PATH)
+    return id === main || brandIds.some((brand) => brand === id)
   }
 
   async #inProject(thread: string, projectId: string, id: string) {

@@ -44,12 +44,11 @@ export class ProjectListSync {
     versions?: Partial<RemotePluginVersions>,
   ) {
     const numbered = sequence !== undefined && Number.isSafeInteger(sequence) && sequence > 0
-    const legacy = sequence === undefined && this.#highestSequence === 0
     if (numbered) {
       if (sequence <= this.#highestSequence) return 'older'
       this.#highestSequence = sequence
     }
-    this.versions = (numbered || legacy) && validProjects(projects) && accept() ? receivedVersions(versions) : undefined
+    this.versions = numbered && validProjects(projects) && accept() ? receivedVersions(versions) : undefined
     return this.ready ? 'accepted' : 'uncertain'
   }
 }

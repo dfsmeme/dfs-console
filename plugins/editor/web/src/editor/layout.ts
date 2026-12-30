@@ -6,7 +6,7 @@ const PANEL_MIN_WIDTH = 320
 const PANEL_MAX_WIDTH = 360
 const PANEL_SHARE = 0.36
 const MIN_UNCOVERED_WIDTH = 200
-const NARROW_STAGE = 576
+export const STAGE_PADDING = 8
 const MIN_TIMELINE_HEIGHT = 120
 const MIN_STAGE_HEIGHT = 160
 const MIN_PANEL_HEIGHT = 320
@@ -43,14 +43,10 @@ export function sidePanelMode(
   const { available, chrome, aspect } = picture
   const timeline = timelinePanelHeight({ stored: null, available, chrome, stageWidth: editorWidth, aspect })
   const stageHeight = available - chrome - timeline
-  const padding = stagePadding(editorWidth)
+  const padding = STAGE_PADDING
   const pictureWidth = Math.min(editorWidth - padding * 2, (stageHeight - padding * 2) / aspect)
   const fits = editorWidth - sidePanelWidth(editorWidth) - padding * 2 >= pictureWidth
   return fits && stageHeight >= MIN_PANEL_BESIDE_STAGE ? 'stage' : mode
-}
-
-export function stagePadding(stageWidth: number) {
-  return stageWidth > 0 && stageWidth < NARROW_STAGE ? 8 : 16
 }
 
 export function timelinePanelHeight({
@@ -74,7 +70,7 @@ export function timelinePanelHeight({
 }) {
   const room = Math.max(0, available - chrome)
   const max = Math.max(MIN_TIMELINE_HEIGHT, room - MIN_STAGE_HEIGHT)
-  const padding = stagePadding(stageWidth)
+  const padding = STAGE_PADDING
   const picture = stageWidth > padding * 2 && aspect > 0 ? (stageWidth - padding * 2) * aspect : 0
   const besidePicture = room - picture - padding * 2
   if (panelBelow && sheet) {

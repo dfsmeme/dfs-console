@@ -13,6 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { uptime } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DATA_DIR_LOCK_FILE, type DataDirLock } from '@dfs/contracts/desktop'
@@ -34,14 +35,28 @@ export type LockResult =
 export { readDataDirLock }
 
 export const OWNER_GUARD = 'console.owner.sqlite'
+const DEVICE_PROOF = 1
+const INODE_PROOF = 2
 
 function identity(path: string, kind: 'file' | 'directory' | 'root') {
   const stats = kind === 'root' ? statSync(path, { bigint: true }) : lstatSync(path, { bigint: true })
   if (kind === 'file' ? !stats.isFile() || stats.nlink !== 1n : !stats.isDirectory()) return null
-  return [stats.dev, stats.ino].join('/')
+  return { dev: stats.dev, ino: stats.ino }
 }
 
-function ownerProof(dataDir: string) {
+function fileKey(id: { dev: bigint; ino: bigint }) {
+  return [id.dev, id.ino].join('/')
+}
+
+type FileId = NonNullable<ReturnType<typeof identity>>
+
+interface Owner {
+  record: DataDirLock
+  raw: string
+  ids: FileId[]
+}
+
+function ownerOf(dataDir: string): Owner | null {
   const dir = join(dataDir, DATA_DIR_LOCK_FILE)
   const file = join(dir, 'owner.json')
   const ids = [
@@ -49,11 +64,35 @@ function ownerProof(dataDir: string) {
     identity(dir, 'directory'),
     identity(file, 'file'),
     identity(join(dataDir, OWNER_GUARD), 'file'),
-  ]
-  if (ids.includes(null) || readdirSync(dir).length !== 1) return null
+  ].filter((id) => id !== null)
+  if (ids.length !== 4 || readdirSync(dir).length !== 1) return null
   const raw = readFileSync(file, 'utf8')
-  if (!validRecord(JSON.parse(raw))) return null
-  return createHash('sha256').update(JSON.stringify(ids)).update(raw).digest('hex')
+  const record = JSON.parse(raw)
+  return validRecord(record) ? { record, raw, ids } : null
+}
+
+function proofOf({ ids, raw }: Owner, name: (id: FileId) => string) {
+  return createHash('sha256')
+    .update(JSON.stringify(ids.map(name)))
+    .update(raw)
+    .digest('hex')
+}
+
+const deviceProof = (owner: Owner) => proofOf(owner, fileKey)
+const inodeProof = (owner: Owner) => proofOf(owner, (id) => String(id.ino))
+
+function beforeBoot(record: DataDirLock) {
+  return record.startedAt > 0 && record.startedAt < Date.now() - uptime() * 1000
+}
+
+function renumberedProof(owner: Owner, stored: unknown) {
+  const dev = owner.ids[0]?.dev
+  if (dev === undefined || !beforeBoot(owner.record) || owner.ids.some((id) => id.dev !== dev)) return false
+  const major = dev - (dev & 0xffn)
+  for (let minor = 0n; minor < 256n; minor++) {
+    if (proofOf(owner, (id) => fileKey({ dev: major + minor, ino: id.ino })) === stored) return true
+  }
+  return false
 }
 
 function validRecord(record: DataDirLock) {
@@ -78,17 +117,26 @@ function validRecord(record: DataDirLock) {
   return true
 }
 
-function storedProof(db: DatabaseSync) {
-  return db.prepare('SELECT proof FROM console_owner WHERE id=1').get()?.proof
+function storedProof(db: DatabaseSync, id = DEVICE_PROOF) {
+  return db.prepare('SELECT proof FROM console_owner WHERE id=?').get(id)?.proof
+}
+
+function proves(db: DatabaseSync, owner: Owner) {
+  const stored = storedProof(db)
+  return (
+    storedProof(db, INODE_PROOF) === inodeProof(owner) ||
+    stored === deviceProof(owner) ||
+    renumberedProof(owner, stored)
+  )
 }
 
 const heldGuards = new Map<string, DatabaseSync>()
 
 function verifiedOwner(dir: string, opened?: DatabaseSync) {
   try {
-    const proof = ownerProof(dir)
-    if (!proof) return false
-    return opened ? storedProof(opened) === proof : guardIssue(dir, proof) === null
+    const owner = ownerOf(dir)
+    if (!owner) return false
+    return opened ? proves(opened, owner) : guardIssue(dir, owner) === null
   } catch {
     return false
   }
@@ -104,7 +152,7 @@ function usesRollbackJournal(file: string) {
   }
 }
 
-export function guardIssue(dataDir: string, expected?: string) {
+export function guardIssue(dataDir: string, expected?: Owner) {
   const file = join(dataDir, OWNER_GUARD)
   let probe: DatabaseSync | undefined
   try {
@@ -115,20 +163,42 @@ export function guardIssue(dataDir: string, expected?: string) {
     if (!stat) return expected ? file : null
     const id = identity(file, 'file')
     if (!id) return file
-    const held = heldGuards.get(id)
-    if (held) return expected && storedProof(held) === expected ? null : file
+    const held = heldGuards.get(fileKey(id))
+    if (held) return expected && proves(held, expected) ? null : file
     if (stat.size === 0) return expected ? file : null
     if (!usesRollbackJournal(file)) return file
     probe = new DatabaseSync(file, { readOnly: true })
     probe.exec('PRAGMA trusted_schema=OFF')
-    const proof = storedProof(probe)
-    if (expected) return proof === expected ? null : file
-    return /^[0-9a-f]{64}$/.test(String(proof)) ? null : file
+    if (expected) return proves(probe, expected) ? null : file
+    return /^[0-9a-f]{64}$/.test(String(storedProof(probe))) ? null : file
   } catch {
     return file
   } finally {
     probe?.close()
   }
+}
+
+function guardFree(dataDir: string) {
+  if (!verifiedOwner(dataDir)) return false
+  const file = join(dataDir, OWNER_GUARD)
+  let probe: DatabaseSync | undefined
+  try {
+    const id = identity(file, 'file')
+    if (!id || heldGuards.has(fileKey(id))) return false
+    probe = new DatabaseSync(file)
+    probe.exec('PRAGMA trusted_schema=OFF; BEGIN IMMEDIATE; ROLLBACK')
+    return true
+  } catch {
+    return false
+  } finally {
+    probe?.close()
+  }
+}
+
+export function activeLock(dataDir: string, alive = processAlive) {
+  const holder = readDataDirLock(dataDir)
+  if (!holder || !alive(holder.pid)) return null
+  return beforeBoot(holder) && guardFree(dataDir) ? null : holder
 }
 
 export function lockState(dataDir: string, alive = processAlive) {
@@ -138,7 +208,7 @@ export function lockState(dataDir: string, alive = processAlive) {
   const holder = readDataDirLock(dataDir)
   if (!holder) return 'unknown'
   if (stat.isDirectory() && !verifiedOwner(dataDir)) return 'unknown'
-  if (alive(holder.pid)) return 'active'
+  if (activeLock(dataDir, alive)) return 'active'
   return stat.isDirectory() ? 'interrupted' : 'unknown'
 }
 
@@ -183,7 +253,7 @@ export function acquireDataDirLock(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       const holder = readDataDirLock(dataDir)
-      if (!holder || alive(holder.pid) || !verifiedOwner(dataDir, guard)) return refused()
+      if (!holder || !verifiedOwner(dataDir, guard) || (alive(holder.pid) && !beforeBoot(holder))) return refused()
       interrupted = true
     }
     const temp = join(file, instanceId)
@@ -201,20 +271,25 @@ export function acquireDataDirLock(
       }
       throw error
     }
-    const proof = ownerProof(dataDir)
-    if (!proof) return refused()
+    const written = ownerOf(dataDir)
+    if (!written) return refused()
+    const proof = inodeProof(written)
     guard.exec('CREATE TABLE IF NOT EXISTS console_owner(id INTEGER PRIMARY KEY,proof TEXT NOT NULL)')
-    guard.prepare('INSERT OR REPLACE INTO console_owner(id,proof) VALUES(1,?)').run(proof)
+    const save = guard.prepare('INSERT OR REPLACE INTO console_owner(id,proof) VALUES(?,?)')
+    save.run(DEVICE_PROOF, deviceProof(written))
+    save.run(INODE_PROOF, proof)
     guard.exec('COMMIT; BEGIN IMMEDIATE')
     const owns = (dir: string) => {
       try {
-        return acquired && ownerProof(dir) === proof
+        const current = acquired && ownerOf(dir)
+        return current !== false && current !== null && inodeProof(current) === proof
       } catch {
         return false
       }
     }
-    const guardId = identity(guardPath, 'file')
-    if (!guardId || !verifiedOwner(dataDir, guard)) return refused()
+    const guardFile = identity(guardPath, 'file')
+    if (!guardFile || !verifiedOwner(dataDir, guard)) return refused()
+    const guardId = fileKey(guardFile)
     heldGuards.set(guardId, guard)
     acquired = true
     return {

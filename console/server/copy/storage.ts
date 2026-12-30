@@ -2,7 +2,6 @@ import { bilingual } from '@dfs/contracts'
 
 export const storageCopy = bilingual({
   zh: {
-    fixedStorage: '联调实例只能使用自己的存储目录',
     moving: '正在更换存储目录，请等待完成后再修改',
     inConsoleRepo: (repo: string | number | null | undefined) => `位于工作台仓库内（${repo}），请选择仓库外的目录`,
     inVideoRepo: (videoRepo: string | number | null | undefined) => `位于视频项目 ${videoRepo} 内，请选择它以外的目录`,
@@ -39,7 +38,6 @@ export const storageCopy = bilingual({
     oldIsCurrent: '该目录正用作存储目录，未删除',
   },
   en: {
-    fixedStorage: 'A development instance can only use its own storage folder.',
     moving: 'The storage folder is being moved. Wait for it to finish before changing it',
     inConsoleRepo: (repo: string | number | null | undefined) =>
       `It's inside the console repository (${repo}). Choose a folder outside it`,

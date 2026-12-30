@@ -68,6 +68,16 @@ describe('访问地址', () => {
     expect(found.addresses[2]?.problem).toContain('暂无内网地址')
   })
 
+  it.each([80, 9012])('按 HTTPS 来源匹配自定义端口 %i', (port) => {
+    const host = 'desk1.example.ts.net'
+    const { addresses } = reachability({
+      ...base,
+      tailnet: { kind: 'on', url: `https://${host}:${port}/` },
+      lan: { kind: 'off' },
+    })
+    expect(addressForHost(addresses, `${host}:${port}`)?.kind).toBe('tailnet')
+    expect(addressForHost(addresses, host)).toBeNull()
+  })
   it('按请求的主机名找到当前地址', () => {
     const { addresses } = reachability({
       ...base,
@@ -101,7 +111,7 @@ describe('访问地址', () => {
   it('443 被占只影响 HTTPS，100.x 能否互连取决于实际监听状态', () => {
     const input = {
       ...base,
-      tailnet: { kind: 'problem', reason: 'port-occupied', message: '执行 tailscale serve --https=443 off' },
+      tailnet: { kind: 'problem', reason: 'port-occupied', message: 'HTTPS 端口 443 已被占用' },
       lan: { kind: 'off' },
     } as const
     const problems = (change = {}) =>

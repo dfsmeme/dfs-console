@@ -6,7 +6,7 @@ import { CommentBox, type CommentDraft, useVersions, VersionBar } from '@dfs/ui/
 import { Button } from '@dfs/ui/components/ui/button'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { useCopy } from '@dfs/ui/lib/language'
-import { ChevronLeft, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { fetchVersions, postRevert } from '@/lib/api'
 import type { ScriptLineView, ShotListState, UnreadView, WriteResponse } from '../../../shared/api'
@@ -15,7 +15,7 @@ import type { PickedSpot, ShotComment } from './comments'
 import { type FoundShot, shotLines, shotMotions, shotPanels, shotSource } from './format'
 import { FrameView } from './frame-view'
 import { openInEditor, openPanel } from './open'
-import { panelCode, shotCode } from './shot-names'
+import { panelCode, shotCode, shotName } from './shot-names'
 import { Stage } from './stage'
 import { SinceSeen } from './unread'
 import type { BoardWrite } from './use-board'
@@ -90,6 +90,7 @@ export function ShotSide({
   const next = state.shots[at + 1]
   const missing = shot.refs.filter((ref) => ref.missing)
   const framed = old ? old.hasHtml : shot.hasHtml
+  const name = shotName(state, shot)
   const spoken = shotLines(lines, shot)
   const panels = shotPanels(state, shot)
   const motions = shotMotions(state, shot)
@@ -98,7 +99,16 @@ export function ShotSide({
   return (
     <Side
       testId="shot-side"
-      title={shotCode(shot.number - 1)}
+      title={
+        <>
+          <span className="shrink-0 rounded-md bg-foreground px-1 font-semibold text-background text-xs tabular-nums leading-5">
+            {shotCode(shot.number - 1)}
+          </span>
+          <span className="truncate font-semibold" title={name}>
+            {name}
+          </span>
+        </>
+      }
       onClose={onClose}
       actions={
         <>
@@ -269,10 +279,11 @@ export function ShotSide({
                 <li key={panel.id}>
                   <button
                     type="button"
-                    className="cursor-pointer rounded-sm text-start underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-sm text-start underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => openPanel(panel.id)}
                   >
-                    {copy.panel(panelCode(panel.number - 1), panel.name)}
+                    <span className="min-w-0 wrap-anywhere">{copy.panel(panelCode(panel.number - 1), panel.name)}</span>
+                    <ArrowUpRight className="size-3.5 shrink-0" />
                   </button>
                 </li>
               ))}
@@ -290,7 +301,7 @@ export function ShotSide({
                     onClick={() => onOpenMotion(motion.id)}
                     data-testid="shot-motion"
                   >
-                    <span className="shrink-0 font-medium">{motion.id}</span>
+                    <span className="min-w-0 font-medium wrap-anywhere">{motion.id}</span>
                     <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
                       {motion.span ? copy.span(shotCode(motion.span.from), shotCode(motion.span.to)) : ''}
                     </span>

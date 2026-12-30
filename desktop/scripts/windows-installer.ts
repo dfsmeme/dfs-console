@@ -4,8 +4,8 @@ import { distOf } from './server-package-plan.ts'
 export const INSTALL_DIR_NAME = 'dfs-console-server'
 export const UNINSTALL_KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\dfs-console-server'
 export const LOGIN_ITEM_NAME = 'DFS Console Server'
-export const TRIAL_EXTENSION = '.dfs-trial'
-export const TRIAL_PROG_ID = 'DfsConsole.Trial'
+const TRIAL_EXTENSION = '.dfs-trial'
+const TRIAL_PROG_ID = 'DfsConsole.Trial'
 export const SHORTCUT_NAMES = { zh: 'DFS Console 服务', en: 'DFS Console Server' }
 export const DESKTOP_APP_SHORTCUT = 'DFS Console'
 
@@ -31,7 +31,6 @@ const LANGS = [
 const STRINGS: Record<string, { zh: string; en: string }> = {
   AppName: SHORTCUT_NAMES,
   ShortcutName: SHORTCUT_NAMES,
-  TrialFileType: { zh: 'DFS Console 试用包', en: 'DFS Console trial package' },
   Configuring: { zh: '正在设置 DFS Console 服务…', en: 'Setting up DFS Console Server…' },
   UpdateCheckFailed: {
     zh: '上次换版尚未结束，或无法确认换版记录。安装已停止，请联系提供安装包的人。',
@@ -125,6 +124,15 @@ FunctionEnd`
 
 function deleteShortcuts() {
   return Object.values(SHORTCUT_NAMES).map((name) => `  Delete "$SMPROGRAMS\\${name}.lnk"`)
+}
+
+function removeTrialAssociation() {
+  return `  ReadRegStr $0 HKCU "Software\\Classes\\${TRIAL_EXTENSION}" ""
+  \${If} $0 == "${TRIAL_PROG_ID}"
+    DeleteRegKey HKCU "Software\\Classes\\${TRIAL_EXTENSION}"
+  \${EndIf}
+  DeleteRegKey HKCU "Software\\Classes\\${TRIAL_PROG_ID}"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'`
 }
 
 export function nsisScript(options: {
@@ -253,11 +261,7 @@ ${deleteShortcuts().join('\n')}
     \${EndIf}
   \${EndIf}
 
-  WriteRegStr HKCU "Software\\Classes\\${TRIAL_EXTENSION}" "" "${TRIAL_PROG_ID}"
-  WriteRegStr HKCU "Software\\Classes\\${TRIAL_PROG_ID}" "" "$(TrialFileType)"
-  WriteRegStr HKCU "Software\\Classes\\${TRIAL_PROG_ID}\\DefaultIcon" "" "${iconFile}"
-  WriteRegStr HKCU "Software\\Classes\\${TRIAL_PROG_ID}\\shell\\open\\command" "" '"${launcherExe}" "${launchCjs}" --trial "%1"'
-  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+${removeTrialAssociation()}
 
   WriteUninstaller "$INSTDIR\\uninstall.exe"
   WriteRegStr HKCU "\${UNINST_KEY}" "DisplayName" "$(AppName)"
@@ -326,12 +330,7 @@ ${deleteShortcuts().join('\n')}
     \${EndIf}
   \${EndIf}
 
-  ReadRegStr $0 HKCU "Software\\Classes\\${TRIAL_EXTENSION}" ""
-  \${If} $0 == "${TRIAL_PROG_ID}"
-    DeleteRegKey HKCU "Software\\Classes\\${TRIAL_EXTENSION}"
-  \${EndIf}
-  DeleteRegKey HKCU "Software\\Classes\\${TRIAL_PROG_ID}"
-  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+${removeTrialAssociation()}
 
   DeleteRegKey HKCU "\${UNINST_KEY}"
   SetOutPath "$TEMP"

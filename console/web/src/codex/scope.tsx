@@ -13,7 +13,7 @@ export interface PanelScopeValue {
   project: PanelProject
   selected: readonly Selected[]
   toggle: (item: Selected) => void
-  update: (item: Selected) => void
+  choose: (item: Selected | null) => void
   say: (text: string | null) => void
   onAway: (away: Away) => void
   onThread: (thread: string | null) => void

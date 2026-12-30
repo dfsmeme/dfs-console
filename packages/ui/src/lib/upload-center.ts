@@ -586,8 +586,24 @@ export class UploadCenter {
       : (items?.find((item) => item.state === 'finishing')?.name ??
         closing?.finishing.values().next().value ??
         locals?.find((local) => local.phase === 'sending' && phase(local) === 'finishing')?.name)
+    const failedHere = locals?.filter((local) => local.phase === 'failed' && this.#entries.has(local.id))
+    const localFailures = failedHere?.length
+      ? Math.min(
+          counts.queued,
+          items
+            ? items.filter(
+                (item) =>
+                  (item.state === 'queued' || item.state === 'uploading') &&
+                  this.#entries.get(item.id)?.local.phase === 'failed',
+              ).length
+            : failedHere.length,
+        )
+      : 0
     const view = {
       ...batch,
+      counts: localFailures
+        ? { ...counts, failed: counts.failed + localFailures, queued: counts.queued - localFailures }
+        : counts,
       sendingId: sending?.[0]?.id,
       verifying,
       awaitingSummary: awaitingSummary(batch, items, closing),

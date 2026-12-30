@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const renderViewsCopy = bilingual({
   zh: {
+    details: '出片设置和日志',
     resolutionSetting: '分辨率要求',
     fpsSetting: '帧率要求',
     qualitySetting: '画质要求',
@@ -16,6 +17,8 @@ export const renderViewsCopy = bilingual({
     finishing: '正在收尾，无法停止',
     stopping: '正在停止…',
     stop: '停止',
+    rendered: '已出片',
+    notStored: '未入库，出片时无法连接素材库',
     stored: '已存入素材库',
     openInAssets: '在素材库中打开',
     storing: '正在存入素材库…',
@@ -26,7 +29,6 @@ export const renderViewsCopy = bilingual({
     storeAgain: '重新存入',
     noPreview: '成片无压缩版',
     watchThere: (machine: string) => `最后一帧缩略图。成片保存在 ${machine}，需在该机器上查看`,
-    cantPlay: (out: string | number | null | undefined) => `无法播放：工程和素材库中均没有 ${out}`,
     stale: '出片后项目已修改，成片不含最新改动',
     videoInfo: '成片信息',
     runInfo: '出片信息',
@@ -63,6 +65,7 @@ export const renderViewsCopy = bilingual({
     attempt: (n: number) => `第 ${n} 次`,
   },
   en: {
+    details: 'Render settings and log',
     resolutionSetting: 'Resolution',
     fpsSetting: 'Frame rate',
     qualitySetting: 'Quality',
@@ -77,6 +80,8 @@ export const renderViewsCopy = bilingual({
     finishing: "Finishing, can't stop",
     stopping: 'Stopping…',
     stop: 'Stop',
+    rendered: 'Rendered',
+    notStored: 'Not saved to Assets. Library was unavailable.',
     stored: 'Saved to the asset library',
     openInAssets: 'Open in Assets',
     storing: 'Saving to the asset library…',
@@ -87,8 +92,6 @@ export const renderViewsCopy = bilingual({
     storeAgain: 'Save again',
     noPreview: 'The video has no compressed version',
     watchThere: (machine: string) => `Last frame thumbnail. View the full video on ${machine}`,
-    cantPlay: (out: string | number | null | undefined) =>
-      `Can't play: ${out} isn't in the project or the asset library`,
     stale: "The project changed after rendering. The video doesn't include the latest changes",
     videoInfo: 'Video details',
     runInfo: 'Render details',

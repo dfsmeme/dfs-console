@@ -23,8 +23,8 @@ import {
   withSubject,
 } from '@dfs/contracts'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { answerMcp, errorResult } from '@dfs/plugin-server/mcp'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
   CallToolRequestSchema,
   type CallToolResult,
@@ -184,10 +184,6 @@ export function parseGrabArguments(args: unknown): Parsed {
     seconds: seconds as number[],
     shots: (shots as string[]).map((shot) => shot.trim()),
   }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
 }
 
 export function frameLine(frame: GrabbedFrame) {
@@ -390,20 +386,10 @@ export function createMcpHandler(engines: EngineTools, version = '0.0.0') {
         machineFrom(request.headers.get(REMOTE_MACHINE_HEADER)),
         id ? writes : undefined,
       )
-      const transport = new WebStandardStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      })
-      await server.connect(transport)
-      try {
-        const response = await transport.handleRequest(request)
-        const receipt = id && encodeToolWrites(id, writes)
-        if (receipt) response.headers.set(TOOL_WRITES_HEADER, receipt)
-        return response
-      } finally {
-        await transport.close().catch(() => {})
-        await server.close().catch(() => {})
-      }
+      const response = await answerMcp(server, request)
+      const receipt = id && encodeToolWrites(id, writes)
+      if (receipt) response.headers.set(TOOL_WRITES_HEADER, receipt)
+      return response
     })
   }
 }

@@ -120,13 +120,14 @@ export function PickBar({
   const referButton = useRef<HTMLButtonElement>(null)
   const setButton = useRef<HTMLButtonElement>(null)
   const project = style.answer?.project
+  const projectName = project ? (project.name ?? copy.unnamed) : null
   const blocked = item.type === 'style' ? blockedOf(item, style, curating) : null
   return (
     <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3" data-pick-bar>
       <p className="m-0 flex min-w-0 items-center gap-1.5 text-xs leading-5" data-pick-project>
         <span className="shrink-0 text-muted-foreground">{copy.project}</span>
         <span className="min-w-0 truncate font-medium" title={project?.dir ?? undefined}>
-          {project ? (project.name ?? copy.unnamed) : '…'}
+          {projectName ?? '…'}
         </span>
         <span className="ms-auto shrink-0">
           <ProjectMarkBadge mark={markIn(style.state, item)} />
@@ -161,6 +162,7 @@ export function PickBar({
       {item.type === 'style' && style.state ? (
         <SetStyleDialog
           item={item}
+          projectName={projectName}
           open={setting}
           state={style.state}
           nameOf={nameOf}
@@ -175,6 +177,7 @@ export function PickBar({
 
 function SetStyleDialog({
   item,
+  projectName,
   open,
   state,
   nameOf,
@@ -183,6 +186,7 @@ function SetStyleDialog({
   backTo,
 }: {
   item: ShelfItem
+  projectName: string | null
   open: boolean
   state: MainStyleState
   nameOf: NameOf
@@ -234,13 +238,19 @@ function SetStyleDialog({
         <AlertDialogHeader className="text-start">
           <AlertDialogTitle className="text-lg leading-7">{copy.title}</AlertDialogTitle>
           <AlertDialogDescription render={<div />}>
-            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+              {projectName ? (
+                <>
+                  <dt className="text-muted-foreground">{copy.project}</dt>
+                  <dd className="m-0 wrap-anywhere text-foreground">{projectName}</dd>
+                </>
+              ) : null}
               <dt className="text-muted-foreground">{copy.now}</dt>
               <dd className="m-0 wrap-anywhere text-foreground" data-set-now>
                 {now}
               </dd>
               <dt className="text-muted-foreground">{copy.next}</dt>
-              <dd className="m-0 wrap-anywhere font-medium text-foreground" data-set-next>
+              <dd className="m-0 wrap-anywhere font-semibold text-foreground" data-set-next>
                 {item.name}
               </dd>
             </dl>
@@ -259,7 +269,7 @@ function SetStyleDialog({
               />
             </div>
             {shown.panels > 0 ? (
-              <p className="m-0 text-sm" data-set-panels>
+              <p className="m-0 text-muted-foreground text-sm" data-set-panels>
                 {copy.panels(shown.panels)}
               </p>
             ) : null}

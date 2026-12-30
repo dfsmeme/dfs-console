@@ -129,7 +129,7 @@ let settingDeclarations: SettingDeclaration[]
 try {
   settingDeclarations = loadSettingDeclarations()
 } catch (error) {
-  console.error((): string => copyOf(mainCopy).failed((error as Error).message))
+  console.error(copyOf(mainCopy).failed((error as Error).message))
   process.exit(2)
 }
 const settings = new EditorSettingsStore(settingDeclarations, readPluginSettings(settingDeclarations, process.env))
@@ -679,7 +679,7 @@ async function handleRootApi(req: IncomingMessage, res: ServerResponse, inner: s
   }
   if (pathname === '/api/project-delete') {
     if (req.method !== 'POST') return sendJson(res, 405, { error: copyOf(mainCopy).usePost })
-    if (!req.headers[PROJECT_DELETE_HEADER]) return sendJson(res, 403, { error: projectDeleteOnly })
+    if (!req.headers[PROJECT_DELETE_HEADER]) return sendJson(res, 403, { error: projectDeleteOnly() })
     const request = ProjectDeleteRequest.safeParse(await readJson(req))
     if (!request.success) return sendJson(res, 400, { error: copyOf(mainCopy).needAction })
     return sendJson(res, 200, await editorProjectDelete(deleteSource, request.data))

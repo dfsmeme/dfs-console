@@ -1,5 +1,6 @@
+import { parseRange } from '@dfs/plugin-server/range'
 import { describe, expect, it } from 'vitest'
-import { contentDisposition, parseRange } from './files.ts'
+import { contentDisposition } from './files.ts'
 
 describe('Range', () => {
   it('解析几种写法，不写结尾时只给一段', () => {

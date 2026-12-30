@@ -1,4 +1,5 @@
 import {
+  OWN_UPLOADS_KEY,
   parseUploadResult,
   type UploadReply,
   type UploadTarget,
@@ -18,7 +19,7 @@ export class UploadClient {
   readonly #listeners = new Set<() => void>()
 
   constructor(base: string) {
-    this.embedded = typeof window !== 'undefined' && window.top !== window
+    this.embedded = typeof window !== 'undefined' && window.top !== window && !(OWN_UPLOADS_KEY in window)
     this.center = new UploadCenter({ base })
   }
 

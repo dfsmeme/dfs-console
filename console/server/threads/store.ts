@@ -819,6 +819,15 @@ export class ThreadStore {
     return appended
   }
 
+  dropSnapshots(threadId: string, itemId: string, seqs: readonly number[]) {
+    this.#db
+      .prepare(
+        `DELETE FROM events WHERE seq IN (SELECT value FROM json_each(?))
+          AND thread_id = ? AND kind = 'item' AND item_id = ?`,
+      )
+      .run(JSON.stringify(seqs), threadId, itemId)
+  }
+
   imageReferences(hash: string) {
     return this.#db
       .prepare(`SELECT t.id, t.project_id AS projectId, min(e.seq) AS seq FROM events e JOIN threads t ON t.id=e.thread_id

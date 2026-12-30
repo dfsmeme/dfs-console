@@ -311,7 +311,7 @@ export const AssetCard = z.object({
 
 export type AssetCard = z.infer<typeof AssetCard>
 
-export const AssetCardResponse = z.object({ card: AssetCard.nullable() })
+export const AssetCardResponse = z.object({ card: AssetCard.nullable(), paths: z.array(z.string()).optional() })
 
 export type AssetCardResponse = z.infer<typeof AssetCardResponse>
 

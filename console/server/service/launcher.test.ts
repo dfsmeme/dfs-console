@@ -1,8 +1,9 @@
+import { copyOf } from '@dfs/contracts'
 import type { DataDirLock } from '@dfs/contracts/desktop'
 import { describe, expect, it } from 'vitest'
-import { CONFIRM_EXIT } from './exit-codes.ts'
+import { serverUpdateCopy } from '../copy/server-update.ts'
 import type { InstallRecord } from './install.ts'
-import { type LauncherDeps, launch, launchTrial } from './launcher.ts'
+import { type LauncherDeps, launch, launchWith } from './launcher.ts'
 
 const record: InstallRecord = {
   unit: 'dfs-console-server',
@@ -21,7 +22,6 @@ interface World {
   startOk: boolean
   readyAfter: number
   browser: boolean
-  cli: { code: number | null; out: string }[]
 }
 
 function world(patch: Partial<World> = {}) {
@@ -33,7 +33,6 @@ function world(patch: Partial<World> = {}) {
     startOk: true,
     readyAfter: 1,
     browser: true,
-    cli: [],
     ...patch,
   }
   const calls: string[] = []
@@ -78,11 +77,6 @@ function world(patch: Partial<World> = {}) {
     },
     message: async (text, kind) => {
       messages.push({ text, kind })
-      return kind === 'question'
-    },
-    runCli: async (args) => {
-      calls.push(`cli ${args.join(' ')}`)
-      return w.cli.shift() ?? { code: 0, out: '' }
     },
     log: () => {},
     sleep: async () => {},
@@ -155,25 +149,13 @@ describe('开始菜单的启动器', () => {
     expect(busy.messages).toEqual([])
   })
 
-  it('双击试用包：要确认的先问，答"是"才带 --confirm 再换；结果弹框', async () => {
-    const { deps, calls, messages } = world({
-      cli: [
-        { code: CONFIRM_EXIT, out: '这一版要在主机上确认：\n库要升级' },
-        { code: 0, out: '换好了 0.6.1' },
-      ],
-    })
-    expect(await launchTrial('C:\\Users\\张三\\Downloads\\dfs-console-0.6.1.dfs-trial', deps)).toBe(0)
-    expect(calls.filter((call) => call.startsWith('cli'))).toEqual([
-      'cli update --from C:\\Users\\张三\\Downloads\\dfs-console-0.6.1.dfs-trial',
-      'cli update --from C:\\Users\\张三\\Downloads\\dfs-console-0.6.1.dfs-trial --confirm',
-    ])
-    expect(messages.map((m) => m.kind)).toEqual(['question', 'info'])
-  })
-
-  it('双击试用包：没换成就弹错误框', async () => {
-    const { deps, messages } = world({ cli: [{ code: 1, out: '签名对不上' }] })
-    expect(await launchTrial('x.dfs-trial', deps)).toBe(1)
-    expect(messages[0]).toMatchObject({ kind: 'error' })
-    expect(messages[0]?.text).toContain('签名对不上')
+  it('旧关联传来的试用包：写明已停用，不起服务、不开浏览器', async () => {
+    for (const argv of [['--trial', 'C:\\Users\\张三\\Downloads\\x.dfs-trial'], ['--trial']]) {
+      const { deps, calls, messages, opened } = world()
+      expect(await launchWith(argv, deps)).toBe(1)
+      expect(calls).toEqual([])
+      expect(opened).toEqual([])
+      expect(messages).toEqual([{ kind: 'error', text: copyOf(serverUpdateCopy).trialGone }])
+    }
   })
 })

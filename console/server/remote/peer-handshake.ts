@@ -147,7 +147,6 @@ async function identifyPeer(url: URL, challenge: string, signal: AbortSignal) {
     headers: { 'x-dfs-challenge': challenge },
     signal,
   })
-  if (response.status === 405) return null
   const key = response.headers.get('x-dfs-key')
   const signature = response.headers.get('x-dfs-signature')
   if (!response.ok || !key || !signature || !verifySignature(key, proof('identify', challenge, key), signature))
@@ -177,22 +176,20 @@ export async function requestHandshake(
     signature: identity.sign(proof('connect', identity.publicKey, challenge, name, code)),
   }
   let reply: HandshakeResponse
-  let expected: string | null
+  let expected: string
   try {
     const url = new URL(REMOTE_HANDSHAKE_PATH, await verifiedAddress(address, check))
     const signal = AbortSignal.timeout(15_000)
     expected = await identifyPeer(url, challenge, signal)
-    if (expected) {
-      if (offer.superseded.has(expected)) throw new RemoteError('peer-unknown', say().peerUnknown)
-      offer.publicKey = expected
-      const current = relationshipFor(deps.store, expected)
-      if (current?.confirmed === false) deps.publish()
-      const prior = incoming.get(expected)
-      if (prior) {
-        request.received = current?.confirmed
-          ? identity.sign(proof('checked', request.signature, prior.challenge))
-          : identity.sign(proof('received', request.signature, prior.accepted))
-      }
+    if (offer.superseded.has(expected)) throw new RemoteError('peer-unknown', say().peerUnknown)
+    offer.publicKey = expected
+    const current = relationshipFor(deps.store, expected)
+    if (current?.confirmed === false) deps.publish()
+    const prior = incoming.get(expected)
+    if (prior) {
+      request.received = current?.confirmed
+        ? identity.sign(proof('checked', request.signature, prior.challenge))
+        : identity.sign(proof('received', request.signature, prior.accepted))
     }
     const response = await fetch(url, {
       method: 'POST',
@@ -215,7 +212,7 @@ export async function requestHandshake(
   if (
     typeof publicKey !== 'string' ||
     typeof peerName !== 'string' ||
-    (expected !== null && expected !== publicKey) ||
+    expected !== publicKey ||
     !validEpoch(epoch) ||
     typeof confirmed !== 'boolean' ||
     !verifySignature(

@@ -45,7 +45,7 @@ describe('效果演示的地址', () => {
     const id = newEffectId()
     const asked: string[] = []
     const sites = new EffectSites({
-      call: async (projectId, pluginId, wanted) => {
+      callPlugin: async (projectId, pluginId, wanted) => {
         asked.push(`${projectId}:${pluginId}:${wanted}`)
         return Response.json({ ok: true, id, name: '卡片', draft: true, version: null, dir: `/c/bench/${id}/draft` })
       },
@@ -56,7 +56,9 @@ describe('效果演示的地址', () => {
     expect(sites.site(`fx-${id}-draft`)?.name).toBe('卡片')
     expect(await sites.open('fx-nope')).toBe(NOT_AN_EFFECT())
     expect(await new EffectSites(null).open(`fx-${id}`)).toBe(STANDALONE_EFFECTS())
-    const missing = new EffectSites({ call: async () => Response.json({ ok: false, error: '效果库里没有这条效果' }) })
+    const missing = new EffectSites({
+      callPlugin: async () => Response.json({ ok: false, error: '效果库里没有这条效果' }),
+    })
     expect(await missing.open(`fx-${id}`)).toBe('效果库里没有这条效果')
   })
 })

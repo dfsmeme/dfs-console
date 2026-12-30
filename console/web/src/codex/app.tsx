@@ -3,18 +3,7 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { useCopy } from '@dfs/ui/lib/language'
-import {
-  AppWindow,
-  Ellipsis,
-  ExternalLink,
-  FolderOpen,
-  Link,
-  PanelBottom,
-  Play,
-  RotateCw,
-  TriangleAlert,
-  X,
-} from 'lucide-react'
+import { AppWindow, Ellipsis, ExternalLink, Link, PanelBottom, Play, RotateCw, TriangleAlert, X } from 'lucide-react'
 import {
   type CSSProperties,
   type ReactNode,
@@ -25,30 +14,41 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { PANEL_VIEWS, type PanelPageConfig, type PanelProjects, type PanelView } from '../../../shared/codex-panel'
+import { PANEL_VIEWS, type PanelPageConfig, type PanelView } from '../../../shared/codex-panel'
 import { codexPageCopy } from '../copy/codex/page'
 import { Whole } from './area'
+import { PluginBridge } from './bridge'
 import { type Away, awayReason, PanelClient, reasonOf, WorkbenchAway, type WorkbenchReply } from './data'
 import { type HostContext, type HostLink, inSidebar, Refused } from './host'
 import { type Listed, Listing } from './listing'
 import { lastPlace, SIDEBAR_PLACE } from './memory'
 import { onlyRealInput } from './real-input'
 import { coveredHeight, guessedHeight, keepMinimized, readMinimized } from './room'
+import { needsProject, workbenchPath } from './views'
 import { type Target, Workspace } from './workspace'
 
 const BLOCKED_MS = 8000
 
+const OFFER_MS = 2 * 60_000
+
+const CARRY_TRIES = 3
+const CARRY_AGAIN_MS = 1000
+
 export interface Opening {
   project: string | null
   view: PanelView | null
+  wanted: string | null
 }
 
-export function openingOf(value: Record<string, unknown> | null | undefined): Opening {
+export function openingOf(value: Record<string, unknown> | null | undefined, now = Date.now()): Opening {
+  const asked = value?.wanted as { project?: unknown; at?: unknown } | undefined
   const path = typeof value?.path === 'string' ? value.path : ''
   const inPath = /^\/p\/([^/?#]+)/.exec(path)?.[1]
+  const wanted = value?.view ?? /^\/g\/([^/?#]+)/.exec(path)?.[1]
   return {
     project: typeof value?.project === 'string' ? value.project : inPath ? decodeURIComponent(inPath) : null,
-    view: PANEL_VIEWS.find((view) => view === value?.view) ?? null,
+    view: PANEL_VIEWS.find((view) => view === wanted) ?? null,
+    wanted: typeof asked?.project === 'string' && now - Number(asked.at) < OFFER_MS ? asked.project : null,
   }
 }
 
@@ -84,6 +84,17 @@ function useRoom(host: HostLink, initial: HostContext, sidebar: boolean) {
   }
 }
 
+function useDark(host: HostLink) {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  useEffect(() => {
+    const stop = host.onContext(({ theme }) => {
+      if (theme) setDark(theme === 'dark')
+    })
+    return () => void stop()
+  }, [host])
+  return dark
+}
+
 export function App({
   host,
   config,
@@ -97,6 +108,8 @@ export function App({
 }) {
   const copy = useCopy(codexPageCopy)
   const client = useMemo(() => new PanelClient(host), [host])
+  const bridge = useMemo(() => new PluginBridge(client), [client])
+  const dark = useDark(host)
   const listing = useMemo(() => new Listing(client), [client])
   const listed = useSyncExternalStore(listing.subscribe, listing.now)
   const sidebar = inSidebar(context)
@@ -107,33 +120,52 @@ export function App({
   const [note, setNote] = useState<Note | null>(null)
   const [link, setLink] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
+  const [offer, setOffer] = useState<string | null>(null)
   const wanted = useRef(opening)
+  const follows = listed.grants && listed.own && !sidebar
+  const held = useRef<{ project: string | null; tries: number; busy: boolean } | null>(null)
+  const followed = useRef<string | null>(null)
   const run = useRef(0)
+  const targeted = useRef<string | null>(null)
+  targeted.current = target?.project ?? null
   const { tools, frameOrigin } = config
 
-  const open = useCallback((project: string, view: PanelView | null) => {
-    setTarget((now) => ({
-      project,
-      view: view ?? (now?.project === project ? now.view : 'storyboard'),
-      at: Date.now(),
-    }))
+  const viewing = useRef<PanelView | null>(null)
+  const [shownView, setShownView] = useState<PanelView>('assets')
+  const onView = useCallback((view: PanelView) => {
+    viewing.current = view
+    setShownView(view)
   }, [])
+  const open = useCallback(
+    (project: string | null, view: PanelView | null, params: Readonly<Record<string, string>> = {}) =>
+      setTarget({ project, view: view ?? viewing.current ?? 'storyboard', params, at: Date.now() }),
+    [],
+  )
 
   const settle = useCallback(
     async (reply: WorkbenchReply) => {
       if (reply.state !== 'ready') return setState({ kind: 'away', reply })
       await listing.refresh()
-      const listed = listing.now()
-      const { project, view } = wanted.current
-      wanted.current = { project: null, view: null }
+      const { projects, bound, grants, own: known, thread } = listing.now()
+      const { project, view, wanted: asked } = wanted.current
+      wanted.current = { project: null, view: null, wanted: null }
+      const own = grants && known && !sidebar
+      if (own) {
+        followed.current = bound.project
+        setOffer((now) => asked ?? now)
+      }
       setTarget((now) => {
-        const place = lastPlace(sidebar ? SIDEBAR_PLACE : listed.thread)
-        const allowed = listed.projects.filter(({ access }) => access)
-        const only = listed.projects.length === 1 ? listed.projects : allowed.length === 1 ? allowed : []
-        const id = project ?? now?.project ?? place?.project ?? only[0]?.id
-        if (!id || (!project && !listed.projects.some((entry) => entry.id === id))) return null
-        const kept = now?.project === id ? now.view : place?.project === id ? place.view : null
-        return { project: id, view: view ?? kept ?? 'storyboard', at: Date.now() }
+        const place = lastPlace(sidebar ? SIDEBAR_PLACE : known ? thread : null)
+        const listed = (id: string | null | undefined) => projects.some((entry) => entry.id === id)
+        const kept = now ?? (place && (own || place.project === null || listed(place.project)) ? place : null)
+        const id = own ? (held.current ?? bound).project : (project ?? kept?.project ?? null)
+        const stay = kept?.project === id || !project ? (viewing.current ?? kept?.view) : null
+        return {
+          project: id,
+          view: view ?? stay ?? (id ? 'storyboard' : 'assets'),
+          params: {},
+          at: Date.now(),
+        }
       })
       setState({ kind: 'ready', reply })
     },
@@ -158,11 +190,80 @@ export function App({
     [host, settle],
   )
 
+  const leave = useCallback((reply: Away) => setState({ kind: 'away', reply }), [])
   const say = useCallback((text: string) => setNote({ text, gains: null }), [])
 
-  useEffect(() => onlyRealInput(window, () => say(copy.onlyUser)), [copy, say])
+  const nameOf = useCallback(
+    (id: string | null) => listing.now().projects.find((entry) => entry.id === id)?.name ?? '',
+    [listing],
+  )
+  const { bound, choosing } = listed
+  const ready = state.kind === 'ready'
+  useEffect(() => {
+    const hand = held.current
+    if (!ready || !follows || choosing) return
+    if (hand) {
+      if (hand.busy) return
+      hand.busy = true
+      if (bound.origin === 'opened' && bound.project !== hand.project) setOffer(bound.project)
+      const failed = (problem: unknown) => {
+        if (held.current !== hand) return
+        if (problem instanceof WorkbenchAway) {
+          hand.busy = false
+          return leave(problem.workbench)
+        }
+        hand.tries += 1
+        if (hand.tries < CARRY_TRIES) {
+          setTimeout(() => {
+            hand.busy = false
+            listing.refresh().catch(failed)
+          }, CARRY_AGAIN_MS)
+          return
+        }
+        held.current = null
+        open(listing.now().bound.project, null)
+        say(copy.bindFailed(reasonOf(problem)))
+      }
+      listing.choose(hand.project, true).then(() => {
+        if (held.current === hand) held.current = null
+      }, failed)
+      return
+    }
+    if (followed.current === bound.project) return
+    followed.current = bound.project
+    if (targeted.current === bound.project) return
+    const { project, origin } = bound
+    const toProject = origin === 'opened' && viewing.current && !needsProject(viewing.current)
+    open(project, toProject ? 'storyboard' : null)
+    say(project ? copy.moved(nameOf(project), origin) : origin === 'gone' ? copy.chosenGone : copy.unbound)
+  }, [ready, follows, choosing, bound, open, say, nameOf, copy, listing, leave])
 
-  const leave = useCallback((reply: Away) => setState({ kind: 'away', reply }), [])
+  const choose = useCallback(
+    (project: string | null, view: PanelView | null, params: Readonly<Record<string, string>> = {}) => {
+      open(project, view, params)
+      if (!follows) {
+        held.current = sidebar ? null : { project, tries: 0, busy: false }
+        return
+      }
+      held.current = null
+      setOffer(null)
+      setNote(null)
+      listing.choose(project).catch((problem) => {
+        open(listing.now().bound.project, view)
+        say(copy.bindFailed(reasonOf(problem)))
+      })
+    },
+    [open, follows, sidebar, listing, say, copy],
+  )
+  const create = useCallback(
+    async (slug: string, title: string) => {
+      const created = await listing.create(slug, title)
+      if (!follows && created) choose(created, null)
+    },
+    [listing, follows, choose],
+  )
+
+  useEffect(() => onlyRealInput(window, () => say(copy.onlyUser)), [copy, say])
 
   const reconnect = () => {
     setState({ kind: 'connecting' })
@@ -172,19 +273,29 @@ export function App({
   useEffect(() => void connect(tools.connect), [connect, tools.connect])
 
   useEffect(() => {
-    const go = (next: Opening) => {
+    const go = (next: Opening, asked: string | null) => {
       setFrame(null)
-      if (next.project) open(next.project, next.view)
+      const project = follows ? targeted.current : (next.project ?? targeted.current)
+      if (project !== targeted.current || next.view) open(project, next.view)
+      if (!follows) return
+      if (asked) setOffer(asked)
+      void listing.refresh().catch(() => {})
     }
-    const stopResult = host.onResult((result) => go(openingOf(result)))
-    const stopNavigate = host.onNavigate((url) => go(openingOf({ path: url })))
+    const stopResult = host.onResult((result) => {
+      const next = openingOf(result)
+      go(next, next.wanted)
+    })
+    const stopNavigate = host.onNavigate((url) => {
+      const next = openingOf({ path: url })
+      go(next, next.project)
+    })
     return () => {
       stopResult()
       stopNavigate()
     }
-  }, [host, open])
+  }, [host, open, follows, listing])
 
-  const path = target ? `/p/${encodeURIComponent(target.project)}` : '/'
+  const path = target ? workbenchPath(target.project, shownView) : '/'
   const attempt = async (action: () => Promise<void>) => {
     setNote(null)
     setLink(null)
@@ -327,18 +438,22 @@ export function App({
   else if (target)
     body = (
       <Workspace
-        key={target.project}
+        key={target.project ?? ''}
         client={client}
+        bridge={bridge}
         listing={listing}
         listed={listed}
         target={target}
         sidebar={sidebar}
+        dark={dark}
         onAway={leave}
-        onProject={(project) => open(project, null)}
+        onOpen={choose}
+        onCreate={create}
+        onView={onView}
+        onNote={say}
         menu={menu}
       />
     )
-  else body = <ProjectList listed={listed} onOpen={(project) => open(project, null)} menu={menu} />
 
   return (
     <div
@@ -346,6 +461,19 @@ export function App({
       style={{ paddingBottom: room.height } satisfies CSSProperties}
     >
       {notes}
+      {follows && ready && offer && offer !== bound.project && nameOf(offer) ? (
+        <div className="flex flex-wrap items-center gap-2 border-b bg-info/8 px-4 py-1.5 text-sm" role="status">
+          <span className="min-w-0 flex-1 basis-40 wrap-break-word">
+            {copy.offer(nameOf(offer), nameOf(bound.project))}
+          </span>
+          <Button size="xs" onClick={() => choose(offer, null)}>
+            {copy.switch}
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => setOffer(null)}>
+            {copy.stay}
+          </Button>
+        </div>
+      ) : null}
       {body}
     </div>
   )
@@ -383,48 +511,6 @@ function AwayArea({
         {copy.retry}
       </Button>
     </Whole>
-  )
-}
-
-function ProjectList({
-  listed,
-  onOpen,
-  menu,
-}: {
-  listed: PanelProjects
-  onOpen: (project: string) => void
-  menu: ReactNode
-}) {
-  const copy = useCopy(codexPageCopy)
-  return (
-    <>
-      <header className="flex items-center gap-2 border-b px-4 py-2">
-        <h1 className="min-w-0 flex-1 truncate font-semibold text-sm">{copy.projects}</h1>
-        {menu}
-      </header>
-      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {listed.projects.length ? (
-          <ul className="mx-auto grid w-full max-w-4xl grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2 p-4">
-            {listed.projects.map((project) => (
-              <li key={project.id}>
-                <Button
-                  variant="outline"
-                  size="xl"
-                  className="w-full justify-start"
-                  data-testid="project"
-                  onClick={() => onOpen(project.id)}
-                >
-                  <FolderOpen />
-                  <span className="truncate">{project.name}</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Whole icon={<FolderOpen />} title={copy.noProjects} description={copy.noProjectsDesc} />
-        )}
-      </main>
-    </>
   )
 }
 

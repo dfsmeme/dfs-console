@@ -1,8 +1,6 @@
-import { mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import type { UpdateMode, UpdateOutcome, UpdateState } from '@dfs/contracts/desktop'
-import { EMPTY_RECORD, readRecord, writeRecord } from '@dfs/updater/check-record'
 import { failureText } from '@dfs/updater/errors'
 import { fileFetch } from '@dfs/updater/file-fetch'
 import { DEFAULT_SERVER_EDITION, serverSource } from '@dfs/updater/server-manifest'
@@ -18,17 +16,15 @@ import type { PrepareReply } from './switcher.ts'
 
 export function createServerUpdater(
   layout: ServerLayout,
-  options: { onChange?: (state: UpdateState) => void; onLog?: (line: string) => void; trialDir?: string } = {},
+  options: { onChange?: (state: UpdateState) => void; onLog?: (line: string) => void } = {},
 ) {
   const keys = packageKeys(layout.packageRoot)
   if (!keys.length) return null
-  if (!options.trialDir && layout.edition !== DEFAULT_SERVER_EDITION) return null
-  if (options.trialDir) freshTrialRecord(layout.trialCheckFile)
+  if (layout.edition !== DEFAULT_SERVER_EDITION) return null
   return new Updater({
     current: layout.release,
     source: serverSource({
-      channel: options.trialDir ?? layout.channel,
-      trial: Boolean(options.trialDir),
+      channel: layout.channel,
       keys,
       platform: layout.platform,
       arch: layout.arch,
@@ -39,7 +35,7 @@ export function createServerUpdater(
     mode: null,
     dir: layout.downloads,
     fetch: fileFetch,
-    store: options.trialDir ? layout.trialCheckFile : layout.checkFile,
+    store: layout.checkFile,
     backups: join(layout.dataDir, 'backups'),
     recovery: '',
     outcome: switchOutcome(layout),
@@ -56,12 +52,6 @@ export function switchOutcome(layout: ServerLayout) {
 
 export function failedRelease(outcome: UpdateOutcome | null) {
   return outcome && (outcome.kind === 'rolled-back' || outcome.kind === 'kept-new') ? outcome.to : null
-}
-
-function freshTrialRecord(file: string) {
-  const { seen } = readRecord(file, Date.now())
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  writeRecord(file, { ...EMPTY_RECORD, seen })
 }
 
 export async function prepareWith(updater: Updater | null): Promise<PrepareReply> {
@@ -109,7 +99,7 @@ export class ServerUpdates implements UpdatesBridge {
     if (this.updater) return null
     return this.layout.edition === DEFAULT_SERVER_EDITION
       ? copyOf(serverUpdateCopy).noKeys
-      : copyOf(serverUpdateCopy).trialOnly
+      : copyOf(serverUpdateCopy).noChannel
   }
 
   get update(): UpdateState | null {

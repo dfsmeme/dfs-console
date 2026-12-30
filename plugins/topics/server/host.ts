@@ -4,14 +4,11 @@ import {
   AssetContent,
   copyOf,
   FileActionAnswer,
-  HOST_PROJECTS_PATH,
   type HostProject,
-  HostProjects,
   HostThread,
   hostThreadPath,
-  PLUGIN_TOKEN_HEADER,
 } from '@dfs/contracts'
-import { HostCaller, type HostClientOptions, LibraryClient } from '@dfs/plugin-server/host-client'
+import { HostApi, HostCaller, type HostClientOptions, LibraryClient } from '@dfs/plugin-server/host-client'
 import type { JobView } from '../shared/api.ts'
 import { hostCopy } from './copy/host.ts'
 
@@ -19,32 +16,22 @@ const SAVE_LIMIT_MS = 5 * 60_000
 
 export class Host {
   readonly #options: HostClientOptions
+  readonly #host: HostApi
   readonly library: LibraryClient
 
   constructor(options: HostClientOptions) {
     this.#options = options
+    this.#host = new HostApi(options, () => copyOf(hostCopy).needConsole)
     this.library = new LibraryClient(options, () => copyOf(hostCopy).needConsole)
   }
 
   async projects(): Promise<HostProject[]> {
-    const { hostUrl, token } = this.#options
-    if (!hostUrl || !token) throw new Error(copyOf(hostCopy).needConsole)
-    const res = await (this.#options.fetch ?? fetch)(`${hostUrl}${HOST_PROJECTS_PATH}`, {
-      headers: { [PLUGIN_TOKEN_HEADER]: token },
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return HostProjects.parse(await res.json()).projects
+    return this.#host.projects(10_000)
   }
 
   async threadState(id: string): Promise<JobView['state']> {
-    const { hostUrl, token } = this.#options
-    if (!hostUrl || !token) return 'unknown'
     try {
-      const res = await (this.#options.fetch ?? fetch)(`${hostUrl}${hostThreadPath(id)}`, {
-        headers: { [PLUGIN_TOKEN_HEADER]: token },
-        signal: AbortSignal.timeout(5000),
-      })
+      const res = await this.#host.get(hostThreadPath(id), { signal: AbortSignal.timeout(5000) })
       if (res.status === 404) return 'gone'
       return res.ok ? HostThread.parse(await res.json()).state : 'unknown'
     } catch {

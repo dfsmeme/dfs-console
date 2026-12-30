@@ -11,14 +11,13 @@ import type {
 } from '../../shared/api.ts'
 import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE, threadEventsPath } from '../../shared/event-stream.ts'
 import { busyReason, threadGoneMessage } from '../../shared/thread-actions.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
 import {
   FakeProvider,
   type FakeSession,
   makeVideoRepo,
   openEventClient,
   pairCookie,
-  startTestConsole,
-  type TestConsole,
   until,
   writeText,
 } from '../testing.ts'

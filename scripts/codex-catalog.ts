@@ -1,11 +1,14 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { HILL_CLIMB_PREPARE, HILL_CLIMB_REVIEW, HILL_CLIMB_STATUS } from '../console/server/climbs/mcp.ts'
 import { CODEX_TOOLS } from '../console/server/codex-plugin/allowed.ts'
+import { toolsFor as orchestrator } from '../console/server/orchestrator/mcp.ts'
 import { withAgentLanguage } from '../packages/plugin-server/src/agent-language.ts'
 import { toolsFor as assets } from '../plugins/assets/server/mcp.ts'
 import { checkTool } from '../plugins/editor/server/checks/tool.ts'
 import { editToolsList } from '../plugins/editor/server/edit/tools.ts'
+import { jianyingTool } from '../plugins/editor/server/jianying/tools.ts'
 import { addAssetTool, grabTool } from '../plugins/editor/server/mcp.ts'
 import { publishingToolsList } from '../plugins/editor/server/publishing/tools.ts'
 import { renderToolsList } from '../plugins/editor/server/renders/tools.ts'
@@ -39,6 +42,7 @@ const lists: Record<string, () => Listed[]> = {
     ...renderToolsList(),
     ...editToolsList(),
     ...publishingToolsList(),
+    jianyingTool(),
   ],
 }
 
@@ -62,7 +66,21 @@ function listed(language: 'zh' | 'en') {
   })
 }
 
-const text = `${JSON.stringify({ zh: listed('zh'), en: listed('en') })}\n`
+function absent() {
+  const taken = new Set(Object.values(CODEX_TOOLS).map(({ plugin, tool }) => `${plugin}/${tool}`))
+  const own = Object.entries(lists).flatMap(([plugin, list]) =>
+    list().flatMap(({ name }) => (name.includes('_') && !taken.has(`${plugin}/${name}`) ? [name] : [])),
+  )
+  const console = [
+    ...orchestrator(true).map(({ name }) => name),
+    HILL_CLIMB_PREPARE,
+    HILL_CLIMB_STATUS,
+    HILL_CLIMB_REVIEW,
+  ]
+  return [...new Set([...own, ...console])].filter((name) => !Object.hasOwn(CODEX_TOOLS, name)).sort()
+}
+
+const text = `${JSON.stringify({ absent: absent(), zh: listed('zh'), en: listed('en') })}\n`
 const { stdout, stderr, status } = spawnSync(
   join(root, 'node_modules/.bin/biome'),
   ['format', `--stdin-file-path=${file}`],

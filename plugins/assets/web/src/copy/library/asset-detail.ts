@@ -45,7 +45,7 @@ export const assetDetailCopy = bilingual({
   en: {
     previewing: 'Generating compressed version…',
     previewProgress: 'Compressed version progress',
-    previewFailed: "Couldn't make the compressed version",
+    previewFailed: 'Compression failed',
     unknownReason: 'Unknown reason',
     retry: 'Retry',
     cantPreview: "This kind of file can't be previewed on the page",

@@ -139,7 +139,9 @@ function MotionChip({
     >
       {unread ? <span className="size-1.5 shrink-0 rounded-full bg-info" /> : null}
       <TargetNotes id={motion.id} />
-      <span className="font-medium text-foreground">{motion.id}</span>
+      <span className="max-w-full truncate font-medium text-foreground" title={motion.id}>
+        {motion.id}
+      </span>
       <span className="truncate">{starts ? span : copy.goesOn(shotCode(motion.span?.to ?? 0))}</span>
       {!motion.span ? <Unlink className="size-3" aria-hidden="true" /> : null}
     </button>
@@ -184,7 +186,7 @@ function Motions({
             data-lead={motion === lead || undefined}
             {...(motion === lead ? {} : { [FOLDED_ATTR]: '' })}
           >
-            <span className="flex min-w-0 shrink-0 flex-wrap items-center gap-1">
+            <span className="motion-meta flex min-w-0 shrink-0 flex-wrap items-center gap-1">
               <MotionChip
                 motion={motion}
                 starts={starts}
@@ -303,7 +305,7 @@ const ShotRow = memo(function ShotRow({
     <li
       ref={row}
       className={cn(
-        'shot-row board-row shot-columns relative min-w-0 rounded-xl text-sm data-unread:before:w-[3px]',
+        'shot-row board-row shot-columns relative min-w-0 rounded-md text-sm data-unread:before:w-[3px]',
         ROW_STATES,
       )}
       id={`shot-${shot.id}`}
@@ -318,7 +320,7 @@ const ShotRow = memo(function ShotRow({
     >
       <button
         type="button"
-        className="absolute inset-0 cursor-pointer rounded-xl outline-none"
+        className="absolute inset-0 cursor-pointer rounded-md outline-none"
         onClick={onPick}
         aria-pressed={picked}
         aria-current={focused || undefined}
@@ -406,7 +408,7 @@ const ShotRow = memo(function ShotRow({
           </span>
         ) : null}
       </div>
-      <div className="shot-motions min-w-0">
+      <div className="shot-motions min-w-0 text-foreground/85">
         <Motions
           shot={shot}
           at={at}
@@ -436,14 +438,16 @@ function PanelStart({ overlap }: { overlap: PanelOverlap }) {
   const { panel, start, end, estimated } = overlap
   return (
     <li
-      className="panel-start flex min-w-0 items-baseline gap-2 px-3 pt-2.5 pb-0.5 text-sm"
+      className="panel-start flex min-w-0 items-center gap-2 border-border/60 border-t px-3 py-1.5 text-sm"
       data-testid="panel-start"
       data-panel={panel.id}
     >
       <span className="shrink-0 rounded-md bg-muted px-1.5 font-semibold text-muted-foreground text-xs tabular-nums leading-5">
         {panelCode(panel.number - 1)}
       </span>
-      <span className="truncate font-semibold">{panel.name}</span>
+      <span className="truncate font-semibold" title={panel.name}>
+        {panel.name}
+      </span>
       <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
         {timeRange(start, end, estimated ? ESTIMATED : '')}
       </span>

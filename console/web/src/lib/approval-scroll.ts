@@ -4,7 +4,6 @@ export interface VerticalSpan {
 }
 
 export const APPROVAL_REVEAL_MARGIN = 12
-export const JUMP_BUTTON_ZONE = 48
 
 export function approvalRevealDelta(view: VerticalSpan, card: VerticalSpan, margin = APPROVAL_REVEAL_MARGIN) {
   const room = view.bottom - view.top
@@ -12,21 +11,6 @@ export function approvalRevealDelta(view: VerticalSpan, card: VerticalSpan, marg
   if (height + margin * 2 >= room || card.bottom + margin > view.bottom) return card.bottom + margin - view.bottom
   if (card.top - margin < view.top) return card.top - margin - view.top
   return 0
-}
-
-interface Measurable {
-  getBoundingClientRect(): VerticalSpan
-}
-
-export function jumpCoversActions(viewport: Measurable, actions: ArrayLike<Measurable>) {
-  const count = actions.length
-  if (!count) return false
-  const { bottom } = viewport.getBoundingClientRect()
-  for (let i = 0; i < count; i++) {
-    const row = actions[i].getBoundingClientRect()
-    if (row.bottom > bottom - JUMP_BUTTON_ZONE && row.top < bottom) return true
-  }
-  return false
 }
 
 export const FOLLOW_SLACK = 64

@@ -294,7 +294,7 @@ describe('引用到会话的卡片', () => {
     expect(compose).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ ok: true, text: expect.stringContaining('ID：hub2') }),
-      { handoff: 'panel-hub2', source, showToast: false },
+      { handoff: 'panel-hub2', source, showToast: false, refs: [{ kind: 'panel', id: 'hub2' }] },
     )
     expect(compose).toHaveBeenNthCalledWith(
       2,
@@ -303,7 +303,15 @@ describe('引用到会话的卡片', () => {
         title: '2 个分镜',
         text: '分镜 ID：hub2, end1。用 get_panels 分批读取所引用的分镜。',
       },
-      { handoff: expect.stringMatching(/^panels-[0-9a-f]+$/), source, showToast: false },
+      {
+        handoff: expect.stringMatching(/^panels-[0-9a-f]+$/),
+        source,
+        showToast: false,
+        refs: [
+          { kind: 'panel', id: 'hub2' },
+          { kind: 'panel', id: 'end1' },
+        ],
+      },
     )
     const cite = { registration: 'registered', sequence: 1 }
     await referInChat(panels, ['hub2'], cite)
@@ -311,6 +319,7 @@ describe('引用到会话的卡片', () => {
       handoff: 'panel-hub2',
       source,
       showToast: false,
+      refs: [{ kind: 'panel', id: 'hub2' }],
       cite,
     })
   })

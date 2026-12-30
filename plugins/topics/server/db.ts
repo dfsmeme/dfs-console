@@ -118,15 +118,3 @@ export function openDatabase(file: string): Database {
     db.exec(SCHEMA)
   })
 }
-
-export function transaction<T>(db: Database, run: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const result = run()
-    db.exec('COMMIT')
-    return result
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
-}

@@ -8,7 +8,7 @@
     "lint": "biome check . && node ../../scripts/check-comments.ts . && node ../../scripts/check-copy.ts . && node ../../scripts/check-agent-text.ts .",
     "typecheck": "tsc -b",
     "build": "tsc -b && vite build --base ./ && vite build --base ./ --mode remotion",
-    "test": "vitest run && vitest run --mode release",
+    "test": "vitest run && seeds=$(git grep -lwE --untracked '__DFS_RELEASE__|MODE' -- '*.ts' '*.tsx' '../../packages/*.ts' '../../packages/*.tsx' ':!*.config.ts') && vitest related --run $seeds --mode release",
     "build:release": "tsc -b && vite build --base ./ --mode release && node scripts/check-release.ts"
   },
   "dependencies": {

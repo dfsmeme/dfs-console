@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { OpenProjectResponse, PluginStatus } from '../../shared/api.ts'
 import { PROJECT_FILE } from '../projects.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
 import {
   addProject,
   echoGlobalPlugin,
@@ -18,8 +19,6 @@ import {
   makeVideoRepo,
   pairCookie,
   startHttpServer,
-  startTestConsole,
-  type TestConsole,
   until,
   writeJson,
 } from '../testing.ts'

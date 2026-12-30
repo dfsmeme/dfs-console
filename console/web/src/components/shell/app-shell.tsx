@@ -277,7 +277,11 @@ export function Workspace({ chat, panel }: { chat: ReactNode; panel: ReactNode }
       <section
         aria-label={copy.thread}
         data-chat-panel
-        className={cn('flex min-h-0 min-w-0 flex-1 flex-col', !chatShown && 'hidden')}
+        className={cn(
+          'flex min-h-0 min-w-0 flex-1 flex-col',
+          panelParked && 'bg-background/60',
+          !chatShown && 'hidden',
+        )}
       >
         {chat}
       </section>

@@ -23,6 +23,8 @@ export function OnboardingDialog() {
 
   const setup = useOnboarding()
   const { report, checking, recheck } = setup
+  const ready = report?.items.filter((item) => item.ok && item.id !== 'assistant') ?? []
+  const checks = report?.items.filter((item) => !item.ok || item.id === 'assistant')
   const home = useCachedProjectList()?.home ?? null
   const [open, setOpen] = useState(false)
   const start = useRef<HTMLButtonElement>(null)
@@ -49,10 +51,17 @@ export function OnboardingDialog() {
               {setup.error}
             </p>
           ) : null}
-          {report?.items.map((item) => (
-            <OnboardingItemRow key={item.id} setup={setup} item={item} className="px-0" onManage={close} />
+          {checks?.map((item) => (
+            <OnboardingItemRow key={item.id} setup={setup} item={item} className="gap-3 py-3" onManage={close} />
           ))}
           {report ? <CodexPluginOnboardingRow /> : null}
+          {ready.length ? (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 py-3">
+              {ready.map((item) => (
+                <OnboardingItemRow key={item.id} setup={setup} item={item} className="min-w-0 gap-2" />
+              ))}
+            </div>
+          ) : null}
           {report ? <ProjectsDirRow report={report} home={home} className="px-0" /> : null}
         </DialogPanel>
         <DialogFooter>

@@ -1,84 +1,23 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { ambientLanguage, copyOf } from '@dfs/contracts'
+import { copyOf } from '@dfs/contracts'
 import { canonicalDir } from '@dfs/contracts/local-console'
 import { execFileCommand } from '@dfs/contracts/process'
 import { codexPluginCopy } from '../copy/codex-plugin.ts'
-import { sha256 } from '../hash.ts'
 import { type CodexProgram, codexPrograms } from './find-codex.ts'
-import { pluginSkills } from './skills.ts'
+import {
+  backUp,
+  codexCopyDir,
+  editsOf,
+  leftoverIn,
+  newerThan,
+  recordInstalled,
+  removeParts,
+  swapParts,
+} from './installed.ts'
+import { MARKETPLACE, PLUGIN, type PluginPackage, type Registration } from './package.ts'
 
-export const MARKETPLACE = 'dfs-console-local'
-export const PLUGIN = 'dfs-console'
-export const PLUGIN_VERSION_ENV = 'DFS_CODEX_PLUGIN_VERSION'
 const SELECTOR = `${PLUGIN}@${MARKETPLACE}`
-const SKILL_FILE = /^skills\/[a-z0-9-]+\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+$/
-
-export interface PluginCommand {
-  command: string
-  args: string[]
-  env?: Record<string, string>
-  env_vars?: string[]
-}
-
-export interface PluginPackage {
-  version: string
-  files: Record<string, string>
-}
-
-const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
-
-export function pluginPackage(
-  server: PluginCommand,
-  release: string,
-  skills: Record<string, string> = pluginSkills(ambientLanguage()),
-): PluginPackage {
-  const copy = copyOf(codexPluginCopy)
-  const root = `plugins/${PLUGIN}`
-  const paths = Object.keys(skills)
-  for (const path of paths) if (!SKILL_FILE.test(path) || path.includes('..')) throw new Error(path)
-  const build = (version: string): Record<string, string> => ({
-    '.agents/plugins/marketplace.json': json({
-      name: MARKETPLACE,
-      interface: { displayName: copy.title },
-      plugins: [
-        {
-          name: PLUGIN,
-          source: { source: 'local', path: `./${root}` },
-          policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
-          category: 'Productivity',
-        },
-      ],
-    }),
-    [`${root}/.codex-plugin/plugin.json`]: json({
-      name: PLUGIN,
-      version,
-      description: copy.description,
-      ...(paths.length ? { skills: './skills/' } : {}),
-      mcpServers: './.mcp.json',
-      interface: { displayName: copy.title, shortDescription: copy.short, category: 'Productivity' },
-    }),
-    [`${root}/.mcp.json`]: json({
-      mcpServers: { [PLUGIN]: { ...server, env: { ...server.env, [PLUGIN_VERSION_ENV]: version } } },
-    }),
-    ...Object.fromEntries(paths.map((path) => [`${root}/${path}`, skills[path] ?? ''])),
-  })
-  const version = `${release}+${sha256(JSON.stringify(build(release))).slice(0, 12)}`
-  return { version, files: build(version) }
-}
-
-function removeFiles(dir: string) {
-  for (const name of ['.agents', 'plugins']) rmSync(join(dir, name), { recursive: true, force: true })
-}
-
-function writeFiles(dir: string, files: Record<string, string>) {
-  removeFiles(dir)
-  for (const [name, text] of Object.entries(files)) {
-    const file = join(dir, name)
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-    writeFileSync(file, text, { mode: 0o600 })
-  }
-}
 
 export type RunCodex = (args: string[]) => Promise<string>
 
@@ -137,12 +76,6 @@ interface ListedPlugin {
   marketplaceSource?: { source?: unknown }
 }
 
-export interface Registration {
-  dir: string | null
-  enabled: boolean
-  version: string | null
-}
-
 const text = (value: unknown) => (typeof value === 'string' ? value : null)
 
 export async function readRegistration(run: RunCodex): Promise<Registration | null> {
@@ -169,23 +102,72 @@ async function unregister(run: RunCodex) {
   })
 }
 
-export async function installPlugin(dir: string, plugin: PluginPackage, run: RunCodex) {
-  const before = await readRegistration(run).catch(() => null)
-  writeFiles(dir, plugin.files)
-  const add = ['plugin', 'marketplace', 'add', dir]
-  await run(add).catch(async () => {
-    await unregister(run)
-    await run(add)
-  })
-  try {
-    await run(['plugin', 'add', SELECTOR])
-  } catch (error) {
-    if (!before) await removePlugin(dir, run).catch(() => {})
-    throw error
+function writeFiles(dir: string, files: Record<string, string>) {
+  for (const [name, text] of Object.entries(files)) {
+    const file = join(dir, name)
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+    writeFileSync(file, text, { mode: 0o600 })
   }
 }
 
-export async function removePlugin(dir: string | null, run: RunCodex) {
+export interface InstallOptions {
+  replace?: boolean
+  copyOfVersion?: (version: string) => string
+}
+
+export type Installed = { done: true; backup: string | null } | { done: false }
+
+export async function installPlugin(
+  dir: string,
+  plugin: PluginPackage,
+  run: RunCodex,
+  { replace = false, copyOfVersion = codexCopyDir }: InstallOptions = {},
+): Promise<Installed> {
+  const before = await readRegistration(run).catch(() => null)
+  const present = before ?? leftoverIn(dir)
+  const copy = present?.version ? copyOfVersion(present.version) : null
+  const edited = present !== null && editsOf(present, copy).length > 0
+  const newer = before?.version ? newerThan(before.version, plugin.version) : false
+  if (before && (edited || newer) && !replace) return { done: false }
+  const backup = present && edited ? backUp(dir, present, copy) : null
+  const parts = swapParts(dir, before?.version ?? null, (next) => writeFiles(next, plugin.files))
+  const add = ['plugin', 'marketplace', 'add', dir]
+  try {
+    await run(add).catch(async () => {
+      await unregister(run)
+      await run(add)
+    })
+    await run(['plugin', 'add', SELECTOR])
+    const after = await readRegistration(run)
+    if (after?.version !== plugin.version) throw new Error(copyOf(codexPluginCopy).notUpdated)
+  } catch (error) {
+    parts.restore()
+    if (before) await putBack(before, run).catch(() => {})
+    else await unregister(run).catch(() => {})
+    throw error
+  }
+  recordInstalled(dir, plugin.version, plugin.files)
+  parts.keep()
+  return { done: true, backup }
+}
+
+async function putBack(before: Registration, run: RunCodex) {
+  const now = await readRegistration(run).catch(() => null)
+  if (!before.dir || (now?.version === before.version && now.dir === before.dir)) return
+  await unregister(run).catch(() => {})
+  await run(['plugin', 'marketplace', 'add', before.dir])
+  await run(['plugin', 'add', SELECTOR])
+}
+
+export async function removePlugin(
+  dir: string | null,
+  run: RunCodex,
+  copyOfVersion: (version: string) => string = codexCopyDir,
+) {
+  const present = dir ? ((await readRegistration(run).catch(() => null)) ?? leftoverIn(dir)) : null
+  const copy = present?.version ? copyOfVersion(present.version) : null
+  const backup = dir && present && editsOf(present, copy).length ? backUp(dir, present, copy) : null
   await unregister(run)
-  if (dir) removeFiles(dir)
+  if (dir) removeParts(dir)
+  return backup
 }

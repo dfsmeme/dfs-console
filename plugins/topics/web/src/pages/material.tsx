@@ -147,9 +147,9 @@ function Test({ test }: { test: TestRecord }) {
         {copy.steps(test.steps.length)} · {copy.seconds(test.seconds)}
       </Button>
       {open ? (
-        <ol id={id} className="flex flex-col gap-1.5">
+        <ol id={id} className="flex flex-col gap-2 rounded-lg bg-muted/50 p-3">
           {test.steps.map((step) => (
-            <li key={`${step.at}-${step.action}`} className="grid grid-cols-[2.5rem_1fr] gap-2">
+            <li key={`${step.at}-${step.action}`} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2">
               <span className="text-muted-foreground tabular-nums">{step.at === null ? '' : clock(step.at)}</span>
               <span className="min-w-0 break-words">
                 <span className="block">{step.action}</span>
@@ -193,57 +193,17 @@ export function MaterialCard({
       data-material={material.id}
       data-state={state}
     >
-      <p className="text-muted-foreground text-xs">
-        {copy.kinds[material.kind]} · {copy.origins[material.origin]}
-      </p>
-      {assetId && !broken ? (
-        <img
-          src={thumbnailUrl(assetId)}
-          alt=""
-          loading="lazy"
-          className="max-h-48 w-full rounded-lg border bg-muted object-contain"
-          onError={() => setBroken(true)}
-        />
-      ) : null}
-      {material.text ? <p className="whitespace-pre-wrap break-words">{material.text}</p> : null}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        {material.given ? (
-          <Fact label={copy.given}>
-            <span className="whitespace-pre-wrap">{material.given}</span>
-          </Fact>
-        ) : null}
-        {material.source ? <Fact label={copy.source}>{material.source}</Fact> : null}
-        {material.scope ? <Fact label={copy.scope}>{material.scope}</Fact> : null}
-        {material.note ? <Fact label={state === 'dropped' ? copy.dropReason : copy.use}>{material.note}</Fact> : null}
-      </dl>
-      {material.test ? <Test test={material.test} /> : null}
-      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
-        {state === 'used' ? null : (
-          <Button size="sm" variant="outline" onClick={() => setMode('use')} data-testid="material-use">
-            {copy.restore}
-          </Button>
-        )}
-        {state === 'dropped' ? null : (
-          <Button size="sm" variant="outline" onClick={() => setMode('drop')} data-testid="material-drop">
-            {copy.drop}
-          </Button>
-        )}
-        {state === 'used' ? (
-          <Button size="sm" variant="ghost" onClick={() => setMode('edit')} data-testid="material-edit">
-            <Pencil />
-            {copy.edit}
-          </Button>
-        ) : null}
-        {material.url ? (
-          <Button size="sm" variant="ghost" render={<a href={material.url} target="_blank" rel="noreferrer" />}>
-            <ExternalLink />
-            {copy.openLink}
-          </Button>
-        ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium text-sm">
+          {copy.kinds[material.kind]}
+          {material.kind === 'recording' ? null : (
+            <span className="font-normal text-muted-foreground"> · {copy.origins[material.origin]}</span>
+          )}
+        </p>
         {assetId ? (
           <Button
             size="sm"
-            variant="ghost"
+            variant="outline"
             onClick={() =>
               openViewInHost({ plugin: ASSETS_PLUGIN_ID, params: { asset: assetId } }).catch((error) =>
                 failed(copy.openAssetFailed, error),
@@ -254,7 +214,57 @@ export function MaterialCard({
             {copy.openAsset}
           </Button>
         ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {state === 'used' ? null : (
+            <Button
+              size="sm"
+              variant={state === 'pending' ? 'default' : 'outline'}
+              onClick={() => setMode('use')}
+              data-testid="material-use"
+            >
+              {copy.restore}
+            </Button>
+          )}
+          {state === 'dropped' ? null : (
+            <Button size="sm" variant="ghost" onClick={() => setMode('drop')} data-testid="material-drop">
+              {copy.drop}
+            </Button>
+          )}
+          {state === 'used' ? (
+            <Button size="sm" variant="ghost" onClick={() => setMode('edit')} data-testid="material-edit">
+              <Pencil />
+              {copy.edit}
+            </Button>
+          ) : null}
+          {material.url ? (
+            <Button size="sm" variant="ghost" render={<a href={material.url} target="_blank" rel="noreferrer" />}>
+              <ExternalLink />
+              {copy.openLink}
+            </Button>
+          ) : null}
+        </div>
       </div>
+      {assetId && !broken ? (
+        <img
+          src={thumbnailUrl(assetId)}
+          alt=""
+          loading="lazy"
+          className="max-h-48 w-full rounded-lg border bg-muted object-contain"
+          onError={() => setBroken(true)}
+        />
+      ) : null}
+      {material.text ? <p className="whitespace-pre-wrap break-words">{material.text}</p> : null}
+      <dl className="grid grid-cols-[fit-content(35%)_minmax(0,1fr)] gap-x-3 gap-y-1 empty:hidden">
+        {material.given ? (
+          <Fact label={copy.given}>
+            <span className="whitespace-pre-wrap">{material.given}</span>
+          </Fact>
+        ) : null}
+        {material.source ? <Fact label={copy.source}>{material.source}</Fact> : null}
+        {material.scope ? <Fact label={copy.scope}>{material.scope}</Fact> : null}
+        {material.note ? <Fact label={state === 'dropped' ? copy.dropReason : copy.use}>{material.note}</Fact> : null}
+      </dl>
+      {material.test ? <Test test={material.test} /> : null}
       {mode ? (
         <MaterialDialog
           project={project}

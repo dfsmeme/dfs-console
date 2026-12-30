@@ -1,7 +1,7 @@
 import type { Language, LocalizedText } from '@dfs/contracts'
 import type { UpdateMode, UpdateState } from '@dfs/contracts/desktop'
 import type { Connection } from './connections.ts'
-import type { HostInfo, OriginKind } from './pairing.ts'
+import type { OriginKind } from './pairing.ts'
 
 export type ClientView<Message extends LocalizedText = string> =
   | { kind: 'list'; updates?: boolean }
@@ -13,12 +13,6 @@ export interface ConnectionItem extends Omit<Connection, 'lastError'> {
   lastError: string | null
   kind: OriginKind
   kindName: string
-  host?: HostInfo
-}
-
-export interface DevelopmentState {
-  version: string | null
-  status: 'idle' | 'running' | 'stopping' | 'failed' | 'waiting'
 }
 
 export type KeyringState = 'system' | 'weak' | 'none'
@@ -32,7 +26,6 @@ export interface ClientState {
   language: Language
   notice: string | null
   update: UpdateState | null
-  development?: DevelopmentState
 }
 
 export type AddInput = { link: string } | { address: string; code: string }

@@ -1,11 +1,5 @@
-import {
-  copyOf,
-  HOST_GENERATE_PATH,
-  HOST_GENERATE_TIMEOUT_MS,
-  HostGenerated,
-  PLUGIN_TOKEN_HEADER,
-} from '@dfs/contracts'
-import type { HostClientOptions } from '@dfs/plugin-server/host-client'
+import { copyOf, HOST_GENERATE_PATH, HOST_GENERATE_TIMEOUT_MS, HostGenerated } from '@dfs/contracts'
+import { HostApi, type HostClientOptions } from '@dfs/plugin-server/host-client'
 import { z } from 'zod'
 import type { Lead } from '../shared/api.ts'
 import { screenText } from './agent-text/screen.ts'
@@ -97,16 +91,16 @@ export type Screener = (
 ) => Promise<{ ok: true; results: Screened[] } | { ok: false; error: string | null }>
 
 export function hostScreener(options: HostClientOptions): Screener {
+  const host = new HostApi(options)
   return async (leads, known, attended) => {
     const copy = copyOf(collectCopy)
-    if (!options.hostUrl || !options.token) return { ok: false, error: copy.needConsole }
+    if (!host.available) return { ok: false, error: copy.needConsole }
     try {
-      const res = await (options.fetch ?? fetch)(`${options.hostUrl}${HOST_GENERATE_PATH}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [PLUGIN_TOKEN_HEADER]: options.token },
-        body: JSON.stringify({ prompt: screenPrompt(leads, known), schema: SCREEN_SCHEMA, attended }),
-        signal: AbortSignal.timeout(HOST_GENERATE_TIMEOUT_MS + 30_000),
-      })
+      const res = await host.post(
+        HOST_GENERATE_PATH,
+        { prompt: screenPrompt(leads, known), schema: SCREEN_SCHEMA, attended },
+        AbortSignal.timeout(HOST_GENERATE_TIMEOUT_MS + 30_000),
+      )
       if (!res.ok) return { ok: false, error: `HTTP ${res.status}` }
       const reply = HostGenerated.parse(await res.json())
       if (!reply.ok) return { ok: false, error: reply.reason === 'unattended' ? null : reply.error }

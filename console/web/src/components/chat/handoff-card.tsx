@@ -5,6 +5,7 @@ import { cn } from '@dfs/ui/lib/utils'
 import { ArrowUpRight, ChevronDown, ClipboardList, SquareMousePointer, X } from 'lucide-react'
 import { useContext, useId, useState } from 'react'
 import { pluginIcon } from '@/components/plugin-icon'
+import { TabName } from '@/components/work-panel/tab-name'
 import { SourceOpenedContext } from '@/lib/citation'
 import { pickLabel } from '@/lib/handoff'
 import { openViewRequest } from '@/lib/view-bridge'
@@ -184,19 +185,15 @@ export function HandoffCardView({
       aria-label={copy.cardLabel(title)}
       data-handoff-card
       {...menu}
-      className={cn(
-        'min-w-0 rounded-xl border border-border/60 bg-card shadow-xs text-card-foreground text-xs',
-        CHAT_MENU_ROW,
-        className,
-      )}
+      className={cn('min-w-0 rounded-xl text-card-foreground text-xs', CHAT_MENU_ROW, className)}
     >
-      <div className="flex min-w-0 items-start gap-0.5 p-1.5">
+      <div className="flex min-w-0 items-start gap-0.5 p-1">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen((value) => !value)}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1 text-start outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-1.5 rounded-lg px-1 py-1 text-start outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
         >
           {preview ? (
             <CardThumb preview={preview} className="h-8 w-14" />
@@ -204,15 +201,16 @@ export function HandoffCardView({
             <Icon aria-hidden className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" />
           ) : null}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span
-              title={title}
-              className={cn(
-                'font-medium text-sm text-foreground leading-5',
-                open ? 'wrap-anywhere' : wrapTitle ? 'line-clamp-2 wrap-anywhere' : 'truncate',
-              )}
-            >
-              {title}
-            </span>
+            {open || wrapTitle ? (
+              <span
+                title={title}
+                className={cn('wrap-anywhere font-medium text-sm text-foreground leading-5', !open && 'line-clamp-2')}
+              >
+                {title}
+              </span>
+            ) : (
+              <TabName label={title} title={title} className="font-medium text-sm text-foreground leading-5" />
+            )}
             {meta ? <span className="text-muted-foreground tabular-nums">{meta}</span> : null}
           </span>
           <ChevronDown

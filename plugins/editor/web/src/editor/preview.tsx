@@ -22,18 +22,15 @@ import { TimelineSequenceObserverContext } from '@/remotion/internals'
 import { keepPlayingVideo, usePublicRevision } from '@/remotion/static-files'
 import { useFileJump } from '@/solo/use-file-jump'
 import { type ClipMenuDeps, PanelClipMenu } from '@/timeline/clip-menu'
-import { ClipNote } from '@/timeline/clip-note'
 import { DeskBar } from '@/timeline/desk-bar'
 import { DeskFinder, type FinderView } from '@/timeline/desk-finder'
 import { publicMediaOf, publicPathFromSrc } from '@/timeline/media'
-import { MotionNote } from '@/timeline/motion-note'
 import { motionMarks } from '@/timeline/motions'
-import { codeSpansOf, momentAt, type RulerSegment } from '@/timeline/panels'
+import { codeSpansOf, momentAt } from '@/timeline/panels'
 import { matchPick } from '@/timeline/pick-match'
 import { SCAN_STEP_SECONDS } from '@/timeline/scanner'
 import { SelectionEmpty, SelectionPanel } from '@/timeline/selection-panel'
 import { Timeline } from '@/timeline/timeline'
-import type { TimelineItem } from '@/timeline/tracks'
 import { useClipSelection } from '@/timeline/use-clip-selection'
 import { useMediaLengths } from '@/timeline/use-media-lengths'
 import { useNarration } from '@/timeline/use-narration'
@@ -51,7 +48,6 @@ import { useFrameStore } from './frame-store'
 import { storedHeight } from './layout'
 import { LocatedError } from './located-error'
 import { MediaProblems, useMediaProblems } from './media-problems'
-import { MomentNote } from './moment-note'
 import { usePlayback } from './playback'
 import {
   FullscreenBar,
@@ -61,6 +57,7 @@ import {
   usePreviewFullscreen,
 } from './preview-fullscreen'
 import { PREVIEW_MENU, PreviewMenu } from './preview-menu'
+import { PreviewNotes, usePreviewNotes } from './preview-notes'
 import { ReviewSource } from './review-source'
 import { SidePanel, type SideTab, type SideViewState } from './side-panel'
 import { clampFrame, fitContain } from './timecode'
@@ -375,40 +372,16 @@ export function Preview({
     else player?.unmute()
   }, [muted, player])
 
-  const [clipNoting, setClipNoting] = useState(false)
-  const [motionNote, setMotionNote] = useState<RulerSegment | null>(null)
-  useEffect(() => {
-    if (noting || picking) setClipNoting(false)
-  }, [noting, picking])
-  useEffect(() => {
-    if (noting || picking || clipNoting) setMotionNote(null)
-  }, [noting, picking, clipNoting])
-  const noteSegment = useCallback(
-    (segment: RulerSegment) => {
-      if (!segment.motion) return
-      setClipNoting(false)
-      onNotingChange(false)
-      onPickingChange(false)
-      seek(segment.from)
-      setMotionNote(segment)
-    },
-    [onNotingChange, onPickingChange, seek],
-  )
-  useEffect(() => {
-    if (!selected || selected.item.kind === 'image') setClipNoting(false)
-  }, [selected])
-  const clipNote = useCallback(
-    (item: TimelineItem, open: boolean) => {
-      if (open) {
-        selectFromMenu({ kind: 'reference', item })
-        onNotingChange(false)
-        onPickingChange(false)
-      }
-      setClipNoting(open)
-    },
-    [selectFromMenu, onNotingChange, onPickingChange],
-  )
-  const assistant = useCallback((item: TimelineItem) => clipNote(item, true), [clipNote])
+  const notes = usePreviewNotes({
+    picking,
+    noting,
+    setPicking: onPickingChange,
+    setNoting: onNotingChange,
+    selected,
+    selectFromMenu,
+    seek,
+  })
+  const { assistant } = notes
   const clipMenu = useMemo<ClipMenuDeps>(
     () => ({
       project,
@@ -438,8 +411,8 @@ export function Preview({
         onSelect={select}
         onSeek={seek}
         onPausePlayer={pausePlayer}
-        clipNoteOpen={clipNoting}
-        onClipNote={clipNote}
+        clipNoteOpen={notes.clipOpen}
+        onClipNote={notes.noteClip}
       />
     ) : (
       <SelectionEmpty note={fileJumpNote} />
@@ -484,7 +457,7 @@ export function Preview({
     pathOf,
     selected,
     panelOpen,
-    busy: picking || noting || clipNoting || motionNote !== null,
+    busy: notes.busy,
     showAll,
     loopRange,
     onShowAll: setShowAll,
@@ -692,38 +665,19 @@ export function Preview({
         onMoment={() => onNotingChange(true)}
         onToggle={toggle}
       />
-      {noting && !frameError ? (
-        <MomentNote
-          store={store}
-          composition={picker.composition}
-          momentAt={momentOf}
-          still={picker.still}
-          onClose={() => onNotingChange(false)}
-        />
-      ) : null}
-      {clipNoting && selected && selected.item.kind !== 'image' ? (
-        <ClipNote
-          composition={picker.composition}
-          project={project}
-          item={selected.item}
-          tracks={tracks}
-          panels={panels}
-          fps={fps}
-          pathOf={pathOf}
-          onClose={() => setClipNoting(false)}
-        />
-      ) : null}
-      {motionNote?.motion && !frameError ? (
-        <MotionNote
-          key={motionNote.key}
-          motion={motionNote.motion}
-          frame={motionNote.from}
-          composition={picker.composition}
-          momentAt={momentOf}
-          still={picker.still}
-          onClose={() => setMotionNote(null)}
-        />
-      ) : null}
+      <PreviewNotes
+        notes={notes}
+        ready={!frameError}
+        store={store}
+        composition={picker.composition}
+        momentAt={momentOf}
+        still={picker.still}
+        project={project}
+        tracks={tracks}
+        panels={panels}
+        fps={fps}
+        pathOf={pathOf}
+      />
     </div>
   )
 
@@ -764,7 +718,7 @@ export function Preview({
             onScrubStart={onScrubStart}
             onScrubEnd={onScrubEnd}
             onPlaySegment={playSegment}
-            onNoteSegment={noteSegment}
+            onNoteSegment={notes.noteMotion}
             onSelect={select}
             onMenuSelect={selectFromMenu}
             revealSelected={sheetOpen}

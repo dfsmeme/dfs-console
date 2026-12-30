@@ -1,5 +1,6 @@
 import { ASSET_KIND_LABELS, copyOf, mediaClock } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { errorResult, textResult } from '@dfs/plugin-server/mcp'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { AssetDetail } from '../shared/api.ts'
 import { formatBytes } from '../shared/bytes.ts'
@@ -58,14 +59,6 @@ export function transcribeTool(): Tool {
       openWorldHint: false,
     },
   }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
-}
-
-function textResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }] }
 }
 
 function secondsText(value: number) {

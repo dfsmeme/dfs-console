@@ -14,7 +14,6 @@ import {
   AlertDialogTitle,
 } from '@dfs/ui/components/ui/alert-dialog'
 import { Button } from '@dfs/ui/components/ui/button'
-import { Card, CardHeader, CardPanel, CardTitle } from '@dfs/ui/components/ui/card'
 import { Field, FieldError, FieldLabel } from '@dfs/ui/components/ui/field'
 import { Input } from '@dfs/ui/components/ui/input'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
@@ -45,10 +44,10 @@ import {
   X,
 } from 'lucide-react'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { KeptTail } from '@/components/kept-tail'
 import { KindDot } from '@/components/kind-badge'
 import { PathText } from '@/components/path-text'
 import { ProgressLine } from '@/components/progress-line'
-import { TITLE_BAR, TITLE_BAR_TITLE } from '@/components/title-bar'
 import { assetFileUrl, deleteAsset, editAsset, fetchWaveform, retryDerived } from '@/lib/api'
 import { formatBytes, formatDate, formatDuration, formatPercent, formatResolution } from '@/lib/format'
 import { embedded, openProjectEditor, useHostModal } from '@/lib/host'
@@ -64,6 +63,7 @@ import { folderSegments } from './add-to-project'
 import { UseList, UsesLoading, useAssetUses } from './asset-uses'
 import { assetSource } from './hand-off'
 import { ImageView } from './image-view'
+import { splitTail } from './kept-tail'
 import { MediaPlayer } from './media-player'
 import { defaultSource, type OriginalToggleState, originalToggle, type PlaySource } from './play-source'
 import { originText, ProjectNameText, unnamedProjectTitle } from './project-name'
@@ -129,7 +129,9 @@ function PreviewNote({ asset }: { asset: AssetDetail }) {
       <Alert variant="warning" data-preview-note="failed">
         <TriangleAlert />
         <AlertTitle>{copy.previewFailed}</AlertTitle>
-        <AlertDescription>{previewError ?? copy.unknownReason}</AlertDescription>
+        <AlertDescription>
+          <ErrorText text={previewError ?? copy.unknownReason} />
+        </AlertDescription>
         <AlertAction>
           <Button size="xs" variant="outline" onClick={() => void retryDerived(asset.id)}>
             <RotateCw />
@@ -306,7 +308,7 @@ function NameField({ asset, onSaved }: { asset: AssetDetail; onSaved: (next: Ass
     }
   }
   return (
-    <Field invalid={error !== null} className="min-w-0 flex-1 basis-52">
+    <Field invalid={error !== null} className="min-w-0 flex-1 basis-44">
       <FieldLabel>{copy.name}</FieldLabel>
       <Input
         value={draft}
@@ -520,7 +522,7 @@ function UsedBy({ asset }: { asset: AssetDetail }) {
           <button
             key={`${use.projectId}:${use.path}`}
             type="button"
-            className="inline-flex cursor-pointer items-start gap-0.5 break-words rounded-sm text-left font-medium text-foreground underline decoration-foreground/30 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex max-w-full cursor-pointer items-start gap-0.5 wrap-anywhere rounded-sm text-left font-medium text-foreground underline decoration-foreground/30 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => {
               setError(null)
               openProjectEditor(use.projectId, use.path).catch((caught: Error) => setError(caught.message))
@@ -549,7 +551,7 @@ function UsedBy({ asset }: { asset: AssetDetail }) {
 
 function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-2 py-0.5 text-xs">
+    <div className="grid grid-cols-[min(32%,7rem)_minmax(0,1fr)] gap-x-3 py-0.5 text-xs">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 break-words">{children}</dd>
     </div>
@@ -594,90 +596,80 @@ function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?:
   const timed = asset.media === 'video' || asset.media === 'audio'
   const visual = asset.media === 'video' || asset.media === 'image'
   return (
-    <Card
-      className="gap-0 overflow-hidden rounded-xl shadow-none before:hidden"
-      render={<section aria-label={copy.info} />}
-    >
-      <CardHeader className={TITLE_BAR}>
-        <CardTitle className={TITLE_BAR_TITLE}>{copy.info}</CardTitle>
-      </CardHeader>
-      <CardPanel className="p-3">
-        <dl className="flex flex-col">
-          <InfoRow
-            label={
-              asset.preservation === 'external'
-                ? words.external
-                : asset.preservation === 'protected'
-                  ? words.protected
-                  : add.original
-            }
-          >
-            <span className={asset.available ? 'text-success' : 'text-warning-foreground'}>
-              {asset.available ? add.ready : add.missing}
+    <section className="flex flex-col gap-2 border-t pt-4" aria-label={copy.info}>
+      <h3 className="m-0 font-medium text-sm">{copy.info}</h3>
+      <dl className="flex flex-col gap-1">
+        <InfoRow
+          label={
+            asset.preservation === 'external'
+              ? words.external
+              : asset.preservation === 'protected'
+                ? words.protected
+                : add.original
+          }
+        >
+          <span className={asset.available ? 'text-success' : 'text-warning-foreground'}>
+            {asset.available ? add.ready : add.missing}
+          </span>
+        </InfoRow>
+        {timed ? <InfoRow label={copy.duration}>{formatDuration(asset.duration) ?? '—'}</InfoRow> : null}
+        {visual ? (
+          <InfoRow label={copy.resolution}>
+            {formatResolution(asset.width, asset.height) ?? '—'}
+            {info.fps && asset.media === 'video' ? (
+              <span className="text-muted-foreground"> · {info.fps} fps</span>
+            ) : null}
+          </InfoRow>
+        ) : null}
+        <InfoRow label={copy.codec}>{codecs || asset.mimeType}</InfoRow>
+        <InfoRow label={copy.size}>{formatBytes(asset.size)}</InfoRow>
+        <InfoRow label={copy.uploadedAt}>{formatDate(asset.uploadedAt)}</InfoRow>
+        {asset.projectId ? (
+          <InfoRow label={copy.uploadedFrom}>
+            <ProjectNameText name={asset.projectName} dir={asset.projectDir} namesKnown={asset.projectNamesKnown} />
+          </InfoRow>
+        ) : asset.preservation ? null : (
+          <InfoRow label={copy.source}>{originText(asset, asset.projectNamesKnown)}</InfoRow>
+        )}
+        {asset.renders.map((render) => (
+          <InfoRow key={`${render.projectId}:${render.round}`} label={copy.render}>
+            <span data-render-origin>
+              <ProjectNameText
+                name={render.project.name}
+                dir={render.project.dir}
+                namesKnown={asset.projectNamesKnown}
+              />{' '}
+              {copy.roundComposition(render.round, render.composition)}
+            </span>
+            <span className="block text-muted-foreground">
+              {render.note ? copy.changeNote(render.note) : copy.noChangeNote} ·{' '}
+              {copy.renderedAt(formatDate(render.renderedAt))}
             </span>
           </InfoRow>
-          {timed ? <InfoRow label={copy.duration}>{formatDuration(asset.duration) ?? '—'}</InfoRow> : null}
-          {visual ? (
-            <InfoRow label={copy.resolution}>
-              {formatResolution(asset.width, asset.height) ?? '—'}
-              {info.fps && asset.media === 'video' ? (
-                <span className="text-muted-foreground"> · {info.fps} fps</span>
-              ) : null}
-            </InfoRow>
-          ) : null}
-          <InfoRow label={copy.codec}>{codecs || asset.mimeType}</InfoRow>
-          <InfoRow label={copy.size}>{formatBytes(asset.size)}</InfoRow>
-          <InfoRow label={copy.uploadedAt}>{formatDate(asset.uploadedAt)}</InfoRow>
-          {asset.projectId ? (
-            <InfoRow label={copy.uploadedFrom}>
-              <ProjectNameText name={asset.projectName} dir={asset.projectDir} namesKnown={asset.projectNamesKnown} />
-            </InfoRow>
-          ) : asset.preservation ? null : (
-            <InfoRow label={copy.source}>{originText(asset, asset.projectNamesKnown)}</InfoRow>
-          )}
-          {asset.renders.map((render) => (
-            <InfoRow key={`${render.projectId}:${render.round}`} label={copy.render}>
-              <span data-render-origin>
-                <ProjectNameText
-                  name={render.project.name}
-                  dir={render.project.dir}
-                  namesKnown={asset.projectNamesKnown}
-                />{' '}
-                {copy.roundComposition(render.round, render.composition)}
-              </span>
-              <span className="block text-muted-foreground">
-                {render.note ? copy.changeNote(render.note) : copy.noChangeNote} ·{' '}
-                {copy.renderedAt(formatDate(render.renderedAt))}
+        ))}
+        {asset.locations?.map(({ source, root, path, state, candidate }) =>
+          !root && path === asset.name ? null : (
+            <InfoRow key={`${source}/${path}`} label={root ? copy.importedFrom : copy.folderPath}>
+              <span title={root || path} data-source-path={root || undefined}>
+                <LocationStatus location={{ source, root, path, state, candidate }} />
+                <FolderPath path={path} onShowFolder={onShowFolder ? (folder) => onShowFolder(folder, source) : null} />
               </span>
             </InfoRow>
-          ))}
-          {asset.locations?.map(({ source, root, path, state, candidate }) =>
-            !root && path === asset.name ? null : (
-              <InfoRow key={`${source}/${path}`} label={root ? copy.importedFrom : copy.folderPath}>
-                <span title={root || path} data-source-path={root || undefined}>
-                  <LocationStatus location={{ source, root, path, state, candidate }} />
-                  <FolderPath
-                    path={path}
-                    onShowFolder={onShowFolder ? (folder) => onShowFolder(folder, source) : null}
-                  />
-                </span>
-              </InfoRow>
-            ),
-          )}
-          {asset.sourcePath && !asset.locations?.some(({ root }) => root && asset.sourcePath?.startsWith(root)) ? (
-            <InfoRow label={copy.importedFrom}>
-              <PathText path={asset.sourcePath} data-source-path />
-            </InfoRow>
-          ) : null}
-          <InfoRow label={copy.usedBy}>
-            <UsedBy asset={asset} />
+          ),
+        )}
+        {asset.sourcePath && !asset.locations?.some(({ root }) => root && asset.sourcePath?.startsWith(root)) ? (
+          <InfoRow label={copy.importedFrom}>
+            <PathText path={asset.sourcePath} data-source-path />
           </InfoRow>
-          <InfoRow label="ID">
-            <code className="break-all">{asset.id}</code>
-          </InfoRow>
-        </dl>
-      </CardPanel>
-    </Card>
+        ) : null}
+        <InfoRow label={copy.usedBy}>
+          <UsedBy asset={asset} />
+        </InfoRow>
+        <InfoRow label="ID">
+          <code className="break-all">{asset.id}</code>
+        </InfoRow>
+      </dl>
+    </section>
   )
 }
 
@@ -698,7 +690,10 @@ function ProjectsOf({ asset, organize }: { asset: AssetDetail; organize: DetailO
     <section className="flex flex-col gap-2" aria-label={copy.alsoIn} data-asset-projects>
       <h3 className="m-0 font-medium text-sm">{copy.alsoIn}</h3>
       {others.map((project) => (
-        <div key={project.id} className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+        <div
+          key={project.id}
+          className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-1.5 text-xs wrap-anywhere"
+        >
           <Clapperboard className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <ProjectNameText name={project.name} dir={project.dir} namesKnown={asset.projectNamesKnown} />
           {asset.associations?.includes(project.id) ? <Detach id={asset.id} projectId={project.id} /> : null}
@@ -776,7 +771,7 @@ export function AssetDetailHeader({
         {compact ? <ArrowLeft /> : <X />}
       </IconAction>
       <h2 className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={asset?.name}>
-        {asset ? asset.name : copy.assetDetails}
+        {asset ? <KeptTail parts={splitTail(asset.name)} title={asset.name} /> : copy.assetDetails}
       </h2>
       {asset ? (
         <IconAction
@@ -822,7 +817,7 @@ export function AssetDetailBody({
   className?: string
 }) {
   return (
-    <div className={cn('flex flex-col gap-5 p-4', className)} data-asset-detail={asset.id}>
+    <div className={cn('flex flex-col gap-4 p-4', className)} data-asset-detail={asset.id}>
       <Player key={asset.id} asset={asset} segment={segment} onShowSource={onShowSource} />
       <div className="flex flex-wrap items-start gap-3">
         <NameField key={asset.id} asset={asset} onSaved={onChanged} />

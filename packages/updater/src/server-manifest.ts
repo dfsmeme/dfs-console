@@ -36,12 +36,6 @@ const SHA256 = /^[0-9a-f]{64}$/
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 
 export const DEFAULT_SERVER_EDITION = 'personal'
-export const RELEASE_SERVER_EDITION = 'release'
-
-export const TRIAL_MANIFEST_FILE = 'trial-v1.json'
-export const TRIAL_MANIFEST_FORMAT = 'dfs-console-trial-v1'
-export const TRIAL_CHANNEL = 'trial'
-export const TRIAL_EXTENSION = '.dfs-trial'
 
 export interface ServerPackage {
   platform: string
@@ -157,27 +151,6 @@ export function verifyServerManifest(text: string, keys: readonly TrustedKey[]):
   return { manifest: parseServerManifest(verified.body), digest: verified.digest, keyId: verified.keyId }
 }
 
-export interface TrialManifest extends ServerManifest {
-  channel: typeof TRIAL_CHANNEL
-}
-
-export function parseTrialManifest(value: unknown): TrialManifest {
-  const manifest = parseServerManifest(value)
-  if (objectOf(value)?.channel !== TRIAL_CHANNEL) badField('channel')
-  for (const [index, item] of manifest.packages.entries())
-    if (editionOf(item) !== RELEASE_SERVER_EDITION) badField(`packages[${index}].edition`)
-  return { ...manifest, channel: TRIAL_CHANNEL }
-}
-
-export function signTrialManifest(manifest: TrialManifest, privateKeys: KeyObject[]) {
-  return signEnvelope(TRIAL_MANIFEST_FORMAT, manifest, privateKeys)
-}
-
-export function verifyTrialManifest(text: string, keys: readonly TrustedKey[]) {
-  const verified = verifyEnvelope(TRIAL_MANIFEST_FORMAT, text, keys)
-  return { manifest: parseTrialManifest(verified.body), digest: verified.digest, keyId: verified.keyId }
-}
-
 export function checkServerManifest(
   verified: VerifiedServerManifest,
   context: { current: string; now: number; seen: SeenManifest | null },
@@ -218,17 +191,12 @@ export function serverSource(options: {
   platform: string
   arch: string
   edition?: string
-  trial?: boolean
 }): ReleaseSource {
   return {
-    feed: options.trial
-      ? pathToFileURL(join(options.channel, TRIAL_MANIFEST_FILE)).href
-      : channelFeedOf(options.channel),
+    feed: channelFeedOf(options.channel),
     releasesPage: options.channel,
     read(text, context) {
-      const verified = options.trial
-        ? verifyTrialManifest(text, options.keys)
-        : verifyServerManifest(text, options.keys)
+      const verified = verifyServerManifest(text, options.keys)
       const manifest = checkServerManifest(verified, context)
       const asset = serverPackageFor(manifest, options.platform, options.arch)
       if (!asset) {
@@ -293,30 +261,4 @@ export function buildServerManifest(options: {
     ...(options.permissionNote ? { permission: options.permissionNote } : {}),
     packages: [options.package],
   }
-}
-
-export function buildTrialManifest(options: {
-  version: string
-  build: string
-  issuedAt: Date
-  notes: string
-  migrationNote: string | null
-  irreversible?: boolean
-  manualMigration?: boolean
-  permissionNote?: string | null
-  packages: ServerPackage[]
-}): TrialManifest {
-  return {
-    ...buildServerManifest({
-      ...options,
-      sequence: trialSequenceOf(options.issuedAt),
-      package: options.packages[0] as ServerPackage,
-    }),
-    packages: options.packages,
-    channel: TRIAL_CHANNEL,
-  }
-}
-
-export function trialSequenceOf(issuedAt: Date) {
-  return Math.floor(issuedAt.getTime() / 1000)
 }

@@ -106,7 +106,7 @@ export async function runMacEntry() {
       }),
     message: (text) => {
       const copy = copyOf(launcherCopy)
-      return messageBox(text, { title: copy.title, kind: 'error', labels: { ok: copy.ok, yes: copy.yes, no: copy.no } })
+      return messageBox(text, { title: copy.title, kind: 'error', ok: copy.ok })
     },
     log: (line) => {
       try {

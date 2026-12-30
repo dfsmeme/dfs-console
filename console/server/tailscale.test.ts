@@ -29,6 +29,7 @@ function fakeRunner(responses: Record<string, CommandResult | TailscaleCommandEr
     const response = responses[key]
     if (!response) throw new Error(`没准备 ${args.join(' ')} 的回答`)
     if (response instanceof TailscaleCommandError) throw response
+    if (key === 'serve' && response.code === 0) responses['serve status'] = ok(fixture('serve-ours'))
     return response
   }
   return { run, calls }
@@ -81,7 +82,7 @@ describe('parseServeRoot', () => {
     ['没有任何配置（null）', 'null', { kind: 'none' }],
     ['空对象', '{}', { kind: 'none' }],
     ['已经指向工作台', fixture('serve-ours'), { kind: 'ours' }],
-    ['只占了别的路径', fixture('serve-other-path-only'), { kind: 'none' }],
+    ['只占了别的路径', fixture('serve-other-path-only'), { kind: 'other', target: 'Tailscale Serve' }],
     ['只占了别的端口', fixture('serve-other-port'), { kind: 'none' }],
     ['443 根路径是别的服务', fixture('serve-other'), { kind: 'other', target: 'http://127.0.0.1:3000' }],
     ['443 是 TCP 转发', fixture('serve-tcp-forward'), { kind: 'other', target: 'TCP 转发到 127.0.0.1:8443' }],
@@ -135,7 +136,11 @@ describe('setupTailscaleServe', () => {
     expect(calls).toEqual([
       { args: ['status', '--json'], timeoutMs: STATUS_TIMEOUT_MS },
       { args: ['serve', 'status', '--json'], timeoutMs: STATUS_TIMEOUT_MS },
+      { args: ['status', '--json'], timeoutMs: STATUS_TIMEOUT_MS },
+      { args: ['serve', 'status', '--json'], timeoutMs: STATUS_TIMEOUT_MS },
       { args: serveCommand(9010), timeoutMs: SERVE_TIMEOUT_MS },
+      { args: ['status', '--json'], timeoutMs: STATUS_TIMEOUT_MS },
+      { args: ['serve', 'status', '--json'], timeoutMs: STATUS_TIMEOUT_MS },
     ])
     expect(STATUS_TIMEOUT_MS).toBe(3500)
     expect(SERVE_TIMEOUT_MS).toBe(10_000)
@@ -159,7 +164,7 @@ describe('setupTailscaleServe', () => {
     const result = await setupTailscaleServe({ run, localPort: 9010 })
     expect(result).toMatchObject({ ok: false, problem: 'port-occupied' })
     expect(!result.ok && result.message).toContain('http://127.0.0.1:3000')
-    expect(!result.ok && result.message).toMatch(/撤销会关掉那个程序的入口.*--https=443 off/)
+    expect(!result.ok && result.message).not.toContain(' off')
     expect(calls.some((c) => c.args.includes('--bg'))).toBe(false)
   })
 
@@ -181,7 +186,7 @@ describe('setupTailscaleServe', () => {
       '读不出 serve status',
       { status: ok(fixture('status-running')), 'serve status': failed(1, 'boom') },
       'serve-status-failed',
-      '未改动',
+      '无法确认',
     ],
     [
       'Linux 上没有权限',

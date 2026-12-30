@@ -35,15 +35,8 @@ import { ViewModalShade } from '@/components/view-modal-shade'
 import { useViewBottomInset, WindowBarContext } from '@/components/work-panel/view-insets'
 import { CitationRegistryContext } from '@/lib/citation'
 import { endRefDrag, forgetRefDrags, noteRefDrag, viewRefDrag } from '@/lib/ref-drag'
-import {
-  answerViewRequest,
-  hostContext,
-  hostContextPoster,
-  PAGE_OWNER,
-  registerViewPoster,
-  viewParamsMessage,
-  visibilityMessage,
-} from '@/lib/view-bridge'
+import { answerViewRequest, PAGE_OWNER, registerViewPoster } from '@/lib/view-bridge'
+import { hostContext, hostContextPoster, viewParamsMessage, visibilityMessage } from '@/lib/view-messages'
 import { modalDismissMessage, viewModalChange } from '@/lib/view-modal'
 import { pageActionMessage, viewPageActions } from '@/lib/view-page-actions'
 import {

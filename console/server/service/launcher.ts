@@ -1,23 +1,19 @@
-import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { copyOf, LANGUAGE_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { type DataDirLock, describeDataDirLock } from '@dfs/contracts/desktop'
 import { type ControlReply, callControl, controlTarget } from '../control-socket.ts'
 import { launcherCopy } from '../copy/launcher.ts'
-import { processAlive, readDataDirLock } from '../data-dir-lock.ts'
-import { CONFIRM_EXIT } from './exit-codes.ts'
+import { serverUpdateCopy } from '../copy/server-update.ts'
+import { activeLock } from '../data-dir-lock.ts'
 import { type InstallRecord, readInstallRecord } from './install.ts'
 import { portFree } from './instance.ts'
 import { type MessageKind, messageBox } from './message-box.ts'
 import { openBrowser, serviceManager, systemLanguage } from './platform.ts'
-import { currentDir } from './pointer.ts'
 import { logLine } from './supervisor.ts'
 import { type Systemctl, unitPid } from './systemd.ts'
-import { commandIn } from './unit.ts'
 
 export const READY_TIMEOUT_MS = 60_000
 const POLL_MS = 500
-const OUTPUT_LINES = 12
 
 export type LaunchMode = 'open' | 'login'
 
@@ -28,8 +24,7 @@ export interface LauncherDeps {
   holder: () => DataDirLock | null
   portFree: (port: number) => Promise<boolean>
   open: (url: string) => Promise<boolean>
-  message: (text: string, kind: MessageKind) => Promise<boolean>
-  runCli: (args: string[]) => Promise<{ code: number | null; out: string }>
+  message: (text: string, kind: MessageKind) => Promise<void>
   log: (line: string) => void
   sleep?: (ms: number) => Promise<void>
   readyMs?: number
@@ -92,42 +87,9 @@ export async function launch(mode: LaunchMode, deps: LauncherDeps): Promise<numb
   return 0
 }
 
-function lastLines(text: string) {
-  return text.trim().split(/\r?\n/).slice(-OUTPUT_LINES).join('\n')
-}
-
-export async function launchTrial(file: string, deps: LauncherDeps): Promise<number> {
-  const copy = copyOf(launcherCopy)
-  let result = await deps.runCli(['update', '--from', file])
-  if (result.code === CONFIRM_EXIT) {
-    if (!(await deps.message(copy.trialConfirm(lastLines(result.out)), 'question'))) return 1
-    result = await deps.runCli(['update', '--from', file, '--confirm'])
-  }
-  deps.log(result.out)
-  const ok = result.code === 0
-  await deps.message(
-    ok ? copy.trialDone(lastLines(result.out)) : copy.trialFailed(lastLines(result.out)),
-    ok ? 'info' : 'error',
-  )
-  return ok ? 0 : 1
-}
-
-function runCli(prefix: string, env: NodeJS.ProcessEnv) {
-  return (args: string[]) =>
-    new Promise<{ code: number | null; out: string }>((done) => {
-      const [file, ...rest] = commandIn(currentDir(prefix))
-      if (!file) return done({ code: null, out: '' })
-      const child = spawn(file, [...rest, ...args, '--prefix', prefix], { env, windowsHide: true })
-      let out = ''
-      child.stdout?.on('data', (chunk: Buffer) => {
-        out += chunk.toString('utf8')
-      })
-      child.stderr?.on('data', (chunk: Buffer) => {
-        out += chunk.toString('utf8')
-      })
-      child.once('error', (error) => done({ code: null, out: error.message }))
-      child.once('close', (code) => done({ code, out }))
-    })
+export async function launchWith(argv: string[], deps: LauncherDeps): Promise<number> {
+  if (argv[0] === '--trial') return fail(deps, 'open', copyOf(serverUpdateCopy).trialGone)
+  return launch(argv[0] === '--login' ? 'login' : 'open', deps)
 }
 
 export async function runLauncher(options: { prefix: string; argv: string[] }) {
@@ -135,8 +97,7 @@ export async function runLauncher(options: { prefix: string; argv: string[] }) {
   setAmbientLanguage(language)
   process.env[LANGUAGE_ENV] = language
   const copy = copyOf(launcherCopy)
-  const labels = { ok: copy.ok, yes: copy.yes, no: copy.no }
-  const message = (text: string, kind: MessageKind) => messageBox(text, { title: copy.title, kind, labels })
+  const message = (text: string, kind: MessageKind) => messageBox(text, { title: copy.title, kind, ok: copy.ok })
   const record = readInstallRecord(options.prefix)
   if (!record) {
     await message(copy.notInstalled(options.prefix), 'error')
@@ -146,17 +107,11 @@ export async function runLauncher(options: { prefix: string; argv: string[] }) {
     record,
     manager: serviceManager(options.prefix, record),
     control: (path) => callControl(controlTarget(record.dataDir), path),
-    holder: () => {
-      const holder = readDataDirLock(record.dataDir)
-      return holder && processAlive(holder.pid) ? holder : null
-    },
+    holder: () => activeLock(record.dataDir),
     portFree: (port) => portFree(port),
     open: openBrowser,
     message,
-    runCli: runCli(options.prefix, process.env),
     log: (line) => logLine(join(record.stateDir, 'launcher.log'), line),
   }
-  const [flag, value] = options.argv
-  if (flag === '--trial' && value) return launchTrial(value, deps)
-  return launch(flag === '--login' ? 'login' : 'open', deps)
+  return launchWith(options.argv, deps)
 }

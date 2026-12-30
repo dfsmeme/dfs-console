@@ -24,7 +24,8 @@ import { ColorDots, EffectCover, ShelfVisual } from './shelf-visual'
 
 export const ITEM_MENU_ATTR = 'data-shelf-menu'
 const CARD_ATTR = 'data-card'
-const CARD_CLASS = 'group flex min-w-0 cursor-pointer flex-col text-start outline-none'
+const CARD_CLASS =
+  'group flex min-w-0 cursor-pointer flex-col rounded-xl text-start outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-ring'
 
 function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -46,7 +47,7 @@ function useSize(ref: RefObject<HTMLElement | null>) {
 function Frame({ cover, children }: { cover: number; children: ReactNode }) {
   return (
     <span
-      className="relative block w-full shrink-0 overflow-hidden rounded-xl border bg-muted transition-[box-shadow,border-color] group-hover:border-ring/40 group-focus-visible:ring-2 group-focus-visible:ring-ring group-data-marked:border-primary/60 group-data-marked:ring-2 group-data-marked:ring-primary/60"
+      className="relative block w-full shrink-0 overflow-hidden rounded-xl border bg-muted transition-[box-shadow,border-color] group-hover:border-ring/40 group-data-marked:border-primary/60 group-data-marked:ring-2 group-data-marked:ring-primary/80"
       style={{ height: cover }}
     >
       {children}
@@ -57,7 +58,10 @@ function Frame({ cover, children }: { cover: number; children: ReactNode }) {
 function NameRow({ name, children }: { name: string; children: ReactNode }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={name}>
+      <span
+        className="min-w-0 flex-1 truncate font-medium text-sm leading-5 group-data-marked:font-semibold"
+        title={name}
+      >
         {name}
       </span>
       {children}

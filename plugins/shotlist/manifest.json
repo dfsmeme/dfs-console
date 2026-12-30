@@ -36,7 +36,8 @@
     }
   },
   "events": {
-    "path": "api/host-events"
+    "path": "api/host-events",
+    "items": ["storyboard"]
   },
   "view": "",
   "mcp": "mcp",

@@ -28,10 +28,11 @@ import {
 } from '@dfs/contracts'
 import { withRemoteAdoption } from '@dfs/plugin-server/adopt'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { answerMcp, errorResult, jsonResult, tool } from '@dfs/plugin-server/mcp'
+import { type Op, only } from '@dfs/plugin-server/ops'
 import { sameJsonValue } from '@dfs/plugin-server/records'
 import { type AgentTurn, agentTurnOf } from '@dfs/plugin-server/turns'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
   CallToolRequestSchema,
   type CallToolResult,
@@ -55,7 +56,7 @@ import {
   noMain as noMainNote,
   noStyle,
 } from './mcp-guide.ts'
-import { type Op, styleIdsIn } from './ops.ts'
+import { styleIdsIn } from './ops.ts'
 import { unplacedSentences } from './script.ts'
 import type { Service } from './service.ts'
 import { VisualFault, type Visuals, visualView } from './visuals.ts'
@@ -207,29 +208,6 @@ function schemas() {
     CLIMB_ID,
     CLIMB_LINES,
     CLIMB_PANEL,
-  }
-}
-
-function tool(
-  name: string,
-  title: string,
-  description: string,
-  properties: Record<string, object>,
-  required: string[],
-  hints: { readOnly?: boolean; destructive?: boolean } = {},
-): Tool {
-  return {
-    name,
-    title,
-    description,
-    inputSchema: { type: 'object', properties, required, additionalProperties: false },
-    annotations: {
-      title,
-      readOnlyHint: hints.readOnly ?? false,
-      destructiveHint: hints.destructive ?? false,
-      idempotentHint: hints.readOnly ?? false,
-      openWorldHint: false,
-    },
   }
 }
 
@@ -385,14 +363,6 @@ function styleLink(id: string) {
   return pageViewLink(STYLES_PLUGIN_ID, { params: { style: id } })
 }
 
-function textResult(value: unknown, meta: Record<string, unknown> | null = null): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], ...(meta ? { _meta: meta } : {}) }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
-}
-
 class ToolError extends Error {}
 
 function topicView({ title, brief, outline, materials }: TopicBrief) {
@@ -409,10 +379,6 @@ function int(args: Args, field: string): number {
   const value = args[field]
   if (typeof value !== 'number' || !Number.isInteger(value)) throw new ToolError(say().k41(field))
   return value
-}
-
-function only(args: Args, fields: readonly string[]) {
-  return Object.fromEntries(fields.filter((field) => args[field] !== undefined).map((field) => [field, args[field]]))
 }
 
 function materialRef(text: unknown, what: string) {
@@ -523,7 +489,7 @@ export class StoryboardTools {
 
   async #climbRound(args: Args) {
     const round = args.round === undefined || args.round === null ? null : int(args, 'round')
-    return textResult(await this.#climbsOrFail().round(str(args, 'climb'), round))
+    return jsonResult(await this.#climbsOrFail().round(str(args, 'climb'), round))
   }
 
   async #saveClimbRound(args: Args) {
@@ -534,7 +500,7 @@ export class StoryboardTools {
       int(args, 'round'),
       args.panels,
     )
-    return textResult(saved)
+    return jsonResult(saved)
   }
 
   #visuals() {
@@ -587,21 +553,21 @@ export class StoryboardTools {
       },
       this.#turn?.threadId ?? null,
     )
-    return textResult({ ...this.#visual(job), next: visualSay().waiting, ...this.#link(job.panelId) })
+    return jsonResult({ ...this.#visual(job), next: visualSay().waiting, ...this.#link(job.panelId) })
   }
 
   async #run(name: string, args: Args): Promise<CallToolResult> {
     switch (name) {
       case TOOL.getStoryboard: {
         const [topic] = await Promise.all([this.#extras.topics?.brief(), this.#service.refreshStyles()])
-        return textResult({ ...this.#storyboard(), ...(topic ? { topic: topicView(topic) } : {}) })
+        return jsonResult({ ...this.#storyboard(), ...(topic ? { topic: topicView(topic) } : {}) })
       }
       case TOOL.getPanels: {
         const wanted = [...new Set(ids(args, 'panels').map((id) => this.#panel(id).id))]
         await this.#service.refreshStyles()
         const { board } = this.#service
         const panels = wanted.slice(0, READ_LIMIT).map((id) => this.#panel(id))
-        return textResult({
+        return jsonResult({
           size: { width: board.width, height: board.height },
           ...this.#mainStyle(board),
           panels: panels.map((panel) => this.#panelView(board, panel)),
@@ -654,10 +620,10 @@ export class StoryboardTools {
       case TOOL.getVisuals: {
         const visuals = this.#visuals()
         const jobs = args.id === undefined ? visuals.recent() : [visuals.get(str(args, 'id'))]
-        return textResult({ visuals: jobs.map((job) => this.#visual(job)) })
+        return jsonResult({ visuals: jobs.map((job) => this.#visual(job)) })
       }
       case TOOL.cancelVisual:
-        return textResult(this.#visual(this.#visuals().cancel(str(args, 'id'))))
+        return jsonResult(this.#visual(this.#visuals().cancel(str(args, 'id'))))
       default:
         return errorResult(say().k29(name))
     }
@@ -879,7 +845,7 @@ export class StoryboardTools {
     const created = firstAdded
       ? createdMeta([{ window: STORYBOARD_PLUGIN_ID, params: { [STORYBOARD_PANEL_PARAM]: firstAdded.id } }])
       : null
-    return textResult(
+    return jsonResult(
       {
         ok: true,
         version: board.version,
@@ -914,9 +880,9 @@ export class StoryboardTools {
     if (versions.length === 0) return errorResult(say().k9(id))
     if (args.version !== undefined) {
       const found = versions.find((item) => item.version === args.version)
-      return found ? textResult(found) : errorResult(say().k8(id, String(args.version)))
+      return found ? jsonResult(found) : errorResult(say().k8(id, String(args.version)))
     }
-    return textResult({
+    return jsonResult({
       id,
       versions: versions.map(({ version, by, at }) => ({
         version,
@@ -969,16 +935,6 @@ export function createMcpHandler(
     )
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor() }))
     server.setRequestHandler(CallToolRequestSchema, (call) => tools.call(call.params.name, call.params.arguments))
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    })
-    await server.connect(transport)
-    try {
-      return await transport.handleRequest(request)
-    } finally {
-      await transport.close().catch(() => {})
-      await server.close().catch(() => {})
-    }
+    return answerMcp(server, request)
   }
 }

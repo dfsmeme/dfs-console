@@ -16,7 +16,7 @@ export const onboardingCopy = bilingual({
     chooseAgent: '尚未启用助手。可添加或启用助手，也可稍后在设置中选择',
     separator: '、',
     noAgents: '未找到已启用的助手程序。在本机桌面安装后，按助手设置中的说明登录',
-    noTailscale: '未找到 tailscale。如需从其他设备访问，从官网安装并登录后，在“基础”中开启远程访问',
+    noTailscale: '未找到 tailscale。如需从其他设备访问，从官网安装并登录后，在“地址和设备”中开启远程访问',
     ffmpegSite: 'ffmpeg 官网',
     noFfmpeg: (install: string | number | null | undefined) =>
       `未找到 ffmpeg（出片、转写和抽帧所需）：在终端运行 ${install}，或从官网下载，安装后重新检查`,
@@ -29,7 +29,7 @@ export const onboardingCopy = bilingual({
     oldNodeWindows: (version: string | number | null | undefined, minimum: string | number | null | undefined) =>
       `已找到 node ${version}，需要 ${minimum} 以上：在终端运行 winget upgrade OpenJS.NodeJS.LTS，或从官网安装新版 LTS，安装后重新检查`,
     noTailscaleWindows:
-      '未找到 tailscale。如需从其他设备访问，在终端运行 winget install tailscale.tailscale 或从官网安装。登录后在“基础”中开启远程访问',
+      '未找到 tailscale。如需从其他设备访问，在终端运行 winget install tailscale.tailscale 或从官网安装。登录后在“地址和设备”中开启远程访问',
   },
   en: {
     gitSite: 'git website',
@@ -49,7 +49,7 @@ export const onboardingCopy = bilingual({
     noAgents:
       'No enabled agent was found. Install one on the host desktop, then follow its sign-in instructions in Settings',
     noTailscale:
-      'tailscale not found. To use other devices, install it from the website and sign in, then turn on remote access in "General"',
+      'tailscale not found. To use other devices, install it from the website and sign in, then turn on remote access in "Addresses & devices"',
     ffmpegSite: 'ffmpeg website',
     noFfmpeg: (install: string | number | null | undefined) =>
       `ffmpeg not found (needed to render, transcribe and grab frames). Run ${install} in a terminal or download it from the website, then check again`,
@@ -64,6 +64,6 @@ export const onboardingCopy = bilingual({
     oldNodeWindows: (version: string | number | null | undefined, minimum: string | number | null | undefined) =>
       `Found node ${version}, but ${minimum} or later is needed. Run winget upgrade OpenJS.NodeJS.LTS in a terminal or install the new LTS from the website, then check again`,
     noTailscaleWindows:
-      'tailscale not found. To use other devices, run winget install tailscale.tailscale in a terminal or install it from the website, sign in, then turn on remote access in "General"',
+      'tailscale not found. To use other devices, run winget install tailscale.tailscale in a terminal or install it from the website, sign in, then turn on remote access in "Addresses & devices"',
   },
 })

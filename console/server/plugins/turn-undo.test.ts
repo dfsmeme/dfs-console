@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { addProject, echoPlugin, makeVideoRepo, startTestConsole, type TestConsole } from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { addProject, echoPlugin, makeVideoRepo } from '../testing.ts'
 import type { LoadedPlugin } from './manifests.ts'
 import { PluginTurnUndo } from './turn-undo.ts'
 

@@ -8,13 +8,10 @@ import {
   movedBeyond,
   type Point,
 } from '@dfs/ui/lib/context-menu'
+import { elementAnchor, type MenuAnchor, pointAnchor, swallowRelease } from '@dfs/ui/lib/use-context-menu'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { focusTaken, keepsBrowserMenu, MENU_KEY, MENU_TARGET, pointOf } from '@/lib/context-menu'
 import { useHostVisible } from '@/lib/host'
-
-export interface MenuAnchor {
-  getBoundingClientRect: () => DOMRect
-}
 
 export interface PageMenuTrigger {
   key: string
@@ -31,42 +28,12 @@ export interface PageMenuState extends PageMenuTrigger {
 
 const KEYBOARD_ECHO_MS = 600
 const TOUCH_ECHO_MS = 1000
-const RELEASE_CLICK_MS = 400
 const SCROLL_GRACE_MS = 300
 const MENU_POPUP = '[data-slot="context-menu-popup"]'
-
-function pointAnchor({ x, y }: Point): MenuAnchor {
-  return { getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) }
-}
-
-function elementAnchor(element: Element): MenuAnchor {
-  return {
-    getBoundingClientRect: () => {
-      const rect = element.getBoundingClientRect()
-      return DOMRect.fromRect({ x: rect.left + Math.min(16, rect.width / 2), y: rect.bottom, width: 0, height: 0 })
-    },
-  }
-}
 
 function targetOf(kind: string, target: EventTarget | null) {
   const element = target instanceof Element ? target.closest<HTMLElement>(`[${MENU_TARGET}]`) : null
   return element?.getAttribute(MENU_TARGET) === kind ? element : null
-}
-
-function swallowRelease() {
-  const swallow = (event: Event) => {
-    event.preventDefault()
-    event.stopPropagation()
-  }
-  const stop = () => {
-    window.removeEventListener('click', swallow, { capture: true })
-    window.removeEventListener('pointerup', later, { capture: true })
-    window.removeEventListener('pointercancel', later, { capture: true })
-  }
-  const later = () => setTimeout(stop, RELEASE_CLICK_MS)
-  window.addEventListener('click', swallow, { capture: true })
-  window.addEventListener('pointerup', later, { capture: true })
-  window.addEventListener('pointercancel', later, { capture: true })
 }
 
 function focusedElement() {
@@ -88,7 +55,10 @@ export function usePageMenu(
     const keyboardAt = trigger.openedBy === 'keyboard' ? (trigger.focus ?? trigger.element) : null
     setMenu({
       ...trigger,
-      anchor: keyboardAt || !trigger.point ? elementAnchor(keyboardAt ?? trigger.element) : pointAnchor(trigger.point),
+      anchor:
+        keyboardAt || !trigger.point
+          ? elementAnchor(keyboardAt ?? trigger.element)
+          : pointAnchor(trigger.point.x, trigger.point.y),
       opened: performance.now(),
     })
   }, [])

@@ -9,16 +9,23 @@ const reply = (a: PanelProjectAccess | null, b: PanelProjectAccess | null = null
     { id: 'a', name: 'A', access: a },
     { id: 'b', name: 'B', access: b },
   ],
+  bound: { project: null, origin: null, near: [] },
+  own: true,
   thread,
   grants: true,
 })
 
 function setup() {
-  const waiting: { name: string; answer: (next: PanelProjects) => void; fail: (error: Error) => void }[] = []
+  const waiting: {
+    name: string
+    args: unknown
+    answer: (next: PanelProjects) => void
+    fail: (error: Error) => void
+  }[] = []
   const listing = new Listing({
-    call: <T>(name: string) =>
+    call: <T>(name: string, args?: unknown) =>
       new Promise<T>((resolve, fail) =>
-        waiting.push({ name, answer: resolve as unknown as (next: PanelProjects) => void, fail }),
+        waiting.push({ name, args, answer: resolve as unknown as (next: PanelProjects) => void, fail }),
       ),
   })
   const refresh = async (next: PanelProjects) => {
@@ -87,5 +94,37 @@ describe('Codex 面板的授权', () => {
     waiting[2]?.fail(new Error('没有得到你的确认'))
     await expect(refused).rejects.toThrow('没有得到你的确认')
     expect([access('a'), listing.now().gains]).toEqual([null, {}])
+  })
+
+  it('接连换项目时以最后选的为准，先前的读取和回复晚到都不采用', async () => {
+    const { listing, waiting, refresh } = setup()
+    const at = (project: string | null): PanelProjects => ({
+      ...reply(null),
+      bound: { project, origin: 'chosen', near: [] },
+    })
+    const now = () => [listing.now().bound.project, listing.now().choosing]
+    await refresh(at('a'))
+    const late = listing.refresh()
+    const done = listing.choose('b')
+    expect(now()).toEqual(['a', true])
+    void listing.choose('c')
+    void listing.choose('a', true)
+    expect(waiting.map(({ name }) => name)).toEqual([PANEL_TOOLS.projects, PANEL_TOOLS.bind])
+    waiting[1]?.answer(at('b'))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(waiting.map(({ args }) => args)).toEqual([
+      undefined,
+      { project: 'b', carry: false },
+      { project: 'a', carry: true },
+    ])
+    waiting[2]?.answer(at('a'))
+    await done
+    waiting[0]?.answer(at('b'))
+    await late
+    expect(now()).toEqual(['a', false])
+    const refused = listing.choose('b')
+    waiting[3]?.fail(new Error('没有这个项目'))
+    await expect(refused).rejects.toThrow('没有这个项目')
+    expect(now()).toEqual(['a', false])
   })
 })

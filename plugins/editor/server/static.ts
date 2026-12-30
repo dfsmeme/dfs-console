@@ -3,6 +3,7 @@ import { type FileHandle, open, realpath, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { parseRange } from '@dfs/plugin-server/range'
 
 const MIME: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -87,30 +88,7 @@ export async function statPublicFile(publicDir: string, rawPath: string): Promis
   return { ok: true, source: { rel: resolved.rel, file: resolved.file, size: info.size, mtimeMs: info.mtimeMs } }
 }
 
-export type RangeResult = { kind: 'full' } | { kind: 'partial'; start: number; end: number } | { kind: 'unsatisfiable' }
-
 export const OPEN_RANGE_CHUNK_BYTES = 512 * 1024
-
-export function parseRange(
-  header: string | undefined,
-  size: number,
-  openRangeChunk = Number.POSITIVE_INFINITY,
-): RangeResult {
-  if (!header) return { kind: 'full' }
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
-  if (!match) return { kind: 'full' }
-  const [, first, last] = match
-  if (first === '' && last === '') return { kind: 'full' }
-  if (first === '') {
-    const suffix = Number(last)
-    if (suffix === 0 || size === 0) return { kind: 'unsatisfiable' }
-    return { kind: 'partial', start: Math.max(0, size - suffix), end: size - 1 }
-  }
-  const start = Number(first)
-  const end = last === '' ? Math.min(size - 1, start + openRangeChunk - 1) : Math.min(Number(last), size - 1)
-  if (start >= size || start > end) return { kind: 'unsatisfiable' }
-  return { kind: 'partial', start, end }
-}
 
 export interface SendOptions {
   matches?: (info: Stats) => boolean

@@ -15,7 +15,7 @@ import { timeCode } from '@dfs/ui/lib/board-time'
 import { useCellDrafts } from '@dfs/ui/lib/cell-drafts'
 import { CAN_REFER, compose } from '@dfs/ui/lib/compose'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
-import { embedded, onViewParams, useCitation } from '@dfs/ui/lib/host'
+import { embedded, onViewParams, useCitation, useSelectedRefs } from '@dfs/ui/lib/host'
 import { legacyKey, parseKept } from '@dfs/ui/lib/kept-comments'
 import { useCopy } from '@dfs/ui/lib/language'
 import { ROW_MENU_ATTR } from '@dfs/ui/lib/marquee'
@@ -42,7 +42,7 @@ import { DESIGN_ALL, designText, fillText, refCard } from './hand-off'
 import { MODES, type Mode, ShotListTitle, ShotTools } from './header'
 import { IssuesBar } from './issues-bar'
 import { MotionSide } from './motion-side'
-import { groupCard, inOrder, referInChat, referred } from './refer'
+import { groupCard, inOrder, referInChat, referred, selectedRefs } from './refer'
 import { ReviewMarks } from './review-marks'
 import { RhythmBar } from './rhythm-bar'
 import { ShotBar } from './shot-bar'
@@ -165,7 +165,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const keepComment = (draft: Omit<ShotComment, 'id'>) => saveNotes([convert(draft)])
   const [wanted, setWanted] = useState<Wanted | null>(takeWanted)
   const [absent, setAbsent] = useState<string | null>(null)
-  const [focused, setFocused] = useState<string | null>(shots[0]?.id ?? null)
+  const [focused, setFocused] = useState<string | null>(null)
   const [commentTarget, setCommentTarget] = useState<readonly string[] | null>(null)
   const { share, setShare, keep } = useSideShare()
   const row = useRef<HTMLDivElement>(null)
@@ -261,7 +261,8 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     focus(first)
     setOpened((now) => (how === 'open' || now?.kind === 'shot' ? { kind: 'shot', id: first } : now))
     reveal(first, 'center')
-  }, [wanted, state, reveal, focus, selected])
+    if (how !== 'open' && !isEditableField(document.activeElement)) focusRow(`${strips ? 'strip' : 'shot'}-${first}`)
+  }, [wanted, state, reveal, focus, selected, strips])
 
   const pickedShots = timeline.shots.filter((entry) => selected.has(entry.shot.id))
   const order = inOrder(state, selected)
@@ -277,6 +278,13 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const canDrag = useCanDragRefs(CAN_REFER)
   const refer = CAN_REFER ? (ids: readonly string[]) => void referInChat(state, ids) : null
   const subject = picked.length ? picked : currentId ? [currentId] : []
+  useSelectedRefs(
+    picked.length
+      ? selectedRefs(order)
+      : opened?.kind === 'motion' && findMotion(state, opened.id)
+        ? selectedRefs({ shots: [], motions: [opened.id] })
+        : selectedRefs({ shots: currentId && currentId === focused ? [currentId] : [], motions: [] }),
+  )
   const referSubject = refer && subject.length ? () => refer(subject) : null
   useCitation(referSubject && ((cite) => void referInChat(state, subject, cite)))
   const dragOf = canDrag
@@ -347,7 +355,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
 
   const nextUnread = () => {
     const order = entries.map((entry) => entry.id)
-    const from = focused ? order.indexOf(focused) : -1
+    const from = currentId ? order.indexOf(currentId) : -1
     const id = [...order.slice(from + 1), ...order.slice(0, from + 1)].find((candidate) => unread.has(candidate))
     if (!id) return
     if (findShot(state, id)) land(id)

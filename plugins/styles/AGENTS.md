@@ -28,7 +28,6 @@ bench/              试做台的骨架（index.html、bench.js、bench.css、占
 skills/style-reinforce/ skill『加固风格』：什么时候提风格提议、怎么写、复盘、资料换了新版本后核对采纳过的加固
 server/main.ts       启动：拼起服务，请求交给 `@dfs/plugin-server/front`；页面默认读 dist/，开发模式用包里的 dev-pages.ts；启动时清上传的临时文件、变旧库
 server/plugin.ts     插件的 ID 和名字（同素材插件）
-server/config.ts     数据、缓存的目录
 server/db.ts         style-library.db 的表
 server/library.ts    库：列、读、新建、导入的写入、改、换封面、加删示例、整理完的写入、恢复原样、退回、复制、软删、提议、采纳、不要；写入对版本、记一版，没人用的文件收掉；原件补齐（旧库的资料存成原件）
 server/proposals.ts  风格提议的表：存、不收同一条、采纳和不要的记录、导出导入的采纳记录
@@ -63,7 +62,7 @@ server/effects/      效果库：表和各版（library.ts）、试做台的拷�
 shared/              server 和 web 共用：类型和上限（api.ts）、用法的节（sections.ts）、各版的说明（versions.ts）、逐行对比（text-diff.ts）、提议改字、同一条的判断和告诉助手的话（proposals.ts）、默认名字、第一句、字节数
 web/src/library/     整页（library.tsx）：左栏（library-nav.tsx）、卡片（shelf-cards.tsx，大小 shelf-grid.ts）、分段和个数（shelf.ts）、右键菜单（item-menu.tsx）、详情（item-detail.tsx，封面和示例 shots.tsx，各级要点 points.ts、tier-points.tsx）、整理新版本的标记（revising-badge.tsx）、对比（compare-dialog.tsx）、收藏和合集（`@dfs/ui` 的 use-organize）、谁在用（use-uses.ts、uses-list.tsx）、从库选用时的项目风格标记、详情底部和确认框（use-project-style.ts、pick-bar.tsx）、删除（delete-items-dialog.tsx）；导入（import-dialog.tsx）、新建（new-page.tsx）、一条的页面（style-page.tsx，顶栏 detail-bar.tsx，封面和名字 style-head.tsx）、整理中的页面和那一条提示（curating.tsx）、整理记录和恢复原样（curation.tsx）、用法（usage.tsx）、资料和原件（materials.tsx，目录树 material-tree.ts，读哪边 file-source.ts）、示例和它的右键菜单（examples.tsx）、封面（cover-field.tsx，显示的封面 shown-cover.tsx）、改到一半的判断（draft.ts）、交给对话的卡片（hand-off.ts）、历史和两版的对比（history.tsx，逐行差别 text-diff-view.tsx）、导入新版本（package-dialog.tsx）、退回和离开的弹框（dialogs.tsx）、提议的一条、提议页和对话里的提议卡片（proposals.tsx、proposal-card.tsx）
 web/src/effects/     效果：新建（new-dialog.tsx）、一条的页面（effect-page.tsx）、历史（history.tsx）、整理的横幅（curating.tsx）、在剪辑里看演示（demo.ts）
-web/src/lib/         照素材插件：请求和带进度的上传、事件流、工作台消息（host.ts，含 ui/compose、ui/delegate、ui/open-link、ui/update-model-context、卡片报高度）；地址里的状态和离开前的确认（view-state.ts）
+web/src/lib/         照素材插件：请求和带进度的上传、事件流、工作台消息（host.ts，用 `@dfs/ui/lib/host`，只留没显示时停下影音、单独打开时的说法）；地址里的状态和离开前的确认（view-state.ts）
 ```
 
 ## 写法约定

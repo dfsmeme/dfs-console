@@ -44,11 +44,12 @@ import { addText, duplicateLayer, removeLayer, restackLayer, splitSelected } fro
 import { laneRows, movedTo, snapPoints, snapped, trimEnd, trimStart } from './layers'
 import type { Edit } from './use-edit'
 
-const LANE_HEIGHT = 32
+const LANE_HEIGHT = 28
+const TOUCH_LANE_HEIGHT = 32
 const LABEL_WIDTH = 64
 const RULER_HEIGHT = 20
 const EMPTY_HEIGHT = 120
-const TAIL_SECONDS = 2
+const MAX_TAIL_SECONDS = 2
 const SNAP_PIXELS = 7
 const DRAG_PIXELS = 3
 const ZOOM_STEP = 1.6
@@ -118,12 +119,28 @@ export function LayerTimeline(props: LayerTimelineProps) {
 
   const frames = Math.max(total, Math.ceil(editEnd(doc) * fps))
   const room = Math.max(1, view.width - LABEL_WIDTH)
-  const fit = room / (frames + TAIL_SECONDS * fps)
+  const span = frames + Math.min(frames / 10, MAX_TAIL_SECONDS * fps)
+  const fit = room / span
   const pixels = zoom === null ? fit : clampZoom(zoom, fit)
   const perSecond = pixels * fps
-  const contentWidth = Math.max(room, (frames + TAIL_SECONDS * fps) * pixels)
+  const contentWidth = Math.max(room, span * pixels)
   const pixelsRef = useRef(pixels)
   pixelsRef.current = pixels
+
+  const selectedClip = useCallback((clip: HTMLButtonElement | null) => {
+    const scroller = scrollerRef.current
+    if (!scroller || !clip) return
+    const reveal = () => {
+      const bounds = scroller.getBoundingClientRect()
+      const row = clip.getBoundingClientRect()
+      const top = row.top - bounds.top - RULER_HEIGHT - 2
+      const bottom = row.bottom - bounds.top - scroller.clientHeight + 2
+      scroller.scrollTop += Math.min(0, top) || Math.max(0, bottom)
+    }
+    const observer = new ResizeObserver(reveal)
+    observer.observe(scroller)
+    return () => observer.disconnect()
+  }, [])
 
   const measure = useCallback(() => {
     const scroller = scrollerRef.current
@@ -142,7 +159,10 @@ export function LayerTimeline(props: LayerTimelineProps) {
     scrollerRef.current.scrollLeft = pending.current
     pending.current = null
   })
-  const contentHeight = RULER_HEIGHT + (lanes.length ? Math.max(3, lanes.length) * LANE_HEIGHT : EMPTY_HEIGHT) + 16
+  const [laneHeight] = useState(() =>
+    window.matchMedia('(pointer: coarse)').matches ? TOUCH_LANE_HEIGHT : LANE_HEIGHT,
+  )
+  const contentHeight = RULER_HEIGHT + (lanes.length ? Math.max(3, lanes.length) * laneHeight : EMPTY_HEIGHT) + 16
   useEffect(() => onContentHeight(contentHeight), [contentHeight, onContentHeight])
 
   const applyZoom = useCallback(
@@ -169,22 +189,25 @@ export function LayerTimeline(props: LayerTimelineProps) {
   }, [applyZoom])
 
   useLayoutEffect(() => {
-    const place = () => {
+    const place = (seek = false) => {
       const scroller = scrollerRef.current
       const playhead = playheadRef.current
       if (!scroller || !playhead) return
       const x = store.get() * pixels
       playhead.style.transform = `translateX(${x}px)`
       playhead.style.visibility = x < scroller.scrollLeft - 1 ? 'hidden' : 'visible'
-      const next = playing ? followScroll({ x, scrollLeft: scroller.scrollLeft, viewWidth: room }) : null
+      const outside = x < scroller.scrollLeft || x >= scroller.scrollLeft + room
+      const next =
+        playing || (seek && outside) ? followScroll({ x, scrollLeft: scroller.scrollLeft, viewWidth: room }) : null
       if (next !== null) scroller.scrollLeft = next
     }
     place()
     const scroller = scrollerRef.current
-    scroller?.addEventListener('scroll', place, { passive: true })
-    const stop = store.subscribe(place)
+    const onScroll = () => place()
+    scroller?.addEventListener('scroll', onScroll, { passive: true })
+    const stop = store.subscribe(() => place(true))
     return () => {
-      scroller?.removeEventListener('scroll', place)
+      scroller?.removeEventListener('scroll', onScroll)
       stop()
     }
   }, [store, pixels, playing, room])
@@ -279,6 +302,7 @@ export function LayerTimeline(props: LayerTimelineProps) {
       ? [
           {
             id: 'layer-add-text',
+            labeled: true,
             icon: <Type />,
             label: copy.addText,
             hint: copy.addText,
@@ -290,6 +314,7 @@ export function LayerTimeline(props: LayerTimelineProps) {
           },
           {
             id: 'layer-add-media',
+            labeled: true,
             icon: <ImagePlus />,
             label: copy.addMedia,
             hint: copy.addMedia,
@@ -302,6 +327,7 @@ export function LayerTimeline(props: LayerTimelineProps) {
       ? [
           {
             id: 'layer-split',
+            labeled: true,
             icon: <Scissors />,
             label: copy.split,
             hint: `${copy.split} (S)`,
@@ -378,7 +404,7 @@ export function LayerTimeline(props: LayerTimelineProps) {
           <div className="sticky top-0 z-20 flex border-b bg-background" style={{ height: RULER_HEIGHT }}>
             <div className="sticky left-0 z-10 shrink-0 border-r bg-background" style={{ width: LABEL_WIDTH }} />
             <div
-              className="flex h-full touch-none"
+              className="flex h-full touch-none bg-muted/40"
               onPointerDown={scrub}
               onPointerMove={(event) => {
                 if (event.currentTarget.hasPointerCapture(event.pointerId)) seekAt(event.clientX)
@@ -397,9 +423,12 @@ export function LayerTimeline(props: LayerTimelineProps) {
             </div>
           </div>
           {lanes.map((lane) => (
-            <div key={lane.key} className="flex border-border/60 border-b" style={{ height: LANE_HEIGHT }}>
+            <div key={lane.key} className="flex border-border/60 border-b" style={{ height: laneHeight }}>
               <div
-                className="sticky left-0 z-10 flex shrink-0 items-center border-r bg-background px-2 text-muted-foreground text-xs"
+                className={cn(
+                  'sticky left-0 z-10 flex shrink-0 items-center border-r bg-background px-2 text-muted-foreground text-xs',
+                  lane.layers.some((layer) => layer.id === selected?.id) && 'font-medium text-foreground',
+                )}
                 style={{ width: LABEL_WIDTH }}
               >
                 {copy.lanes[lane.kind]}
@@ -416,6 +445,7 @@ export function LayerTimeline(props: LayerTimelineProps) {
                       style={{ left: layer.start * perSecond, width: Math.max(6, layer.duration * perSecond) }}
                     >
                       <button
+                        ref={active ? selectedClip : null}
                         type="button"
                         className={cn(
                           'flex h-full w-full cursor-grab items-center gap-1 overflow-hidden rounded-md border px-2 text-left text-foreground text-xs outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3 [&_svg]:shrink-0',
@@ -423,8 +453,8 @@ export function LayerTimeline(props: LayerTimelineProps) {
                           layer.hidden && 'opacity-48',
                         )}
                         style={{
-                          background: `color-mix(in srgb, ${color} 24%, var(--background))`,
-                          borderColor: `color-mix(in srgb, ${color} 56%, var(--background))`,
+                          background: `color-mix(in srgb, ${color} 16%, var(--background))`,
+                          borderColor: `color-mix(in srgb, ${color} 42%, var(--background))`,
                         }}
                         title={title}
                         aria-label={title}
@@ -489,7 +519,7 @@ export function LayerTimeline(props: LayerTimelineProps) {
             style={{ left: LABEL_WIDTH }}
             data-testid="layer-playhead"
           >
-            <div className="absolute top-0 -left-[4px] h-2 w-[9px] rounded-b-sm bg-primary" />
+            <div className="sticky top-0 -ml-1 h-2 w-[9px] rounded-b-sm bg-primary" />
           </div>
         </div>
       </div>

@@ -8,7 +8,7 @@ import { SidebarGroup, SidebarGroupContent } from '@dfs/ui/components/ui/sidebar
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronDown, ChevronRight, Ellipsis, Plus, RotateCw, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Ellipsis, RotateCw, Search, SquarePen, X } from 'lucide-react'
 import {
   type ReactNode,
   useCallback,
@@ -255,7 +255,9 @@ function ThreadRow({
             !current && 'group-hover/row:bg-sidebar-accent',
             status && status !== 'pinned' && 'font-medium text-foreground',
             lead && 'ps-7',
-            'pointer-coarse:pe-10',
+            closable
+              ? 'pointer-coarse:pe-10 not-pointer-coarse:group-hover/row:pe-14 not-pointer-coarse:group-focus-within/row:pe-14'
+              : 'not-pointer-coarse:group-hover/row:pe-8',
           )}
           data-active={current ? 'true' : undefined}
           aria-current={current ? 'page' : undefined}
@@ -264,31 +266,27 @@ function ThreadRow({
           data-thread-status={status ?? undefined}
           {...{ [MENU_ATTR]: target }}
         >
-          <span
-            className={cn(
-              'min-w-0 flex-1 truncate',
-              closable
-                ? 'not-pointer-coarse:group-focus-within/row:row-fade not-pointer-coarse:group-hover/row:row-fade'
-                : 'not-pointer-coarse:group-hover/row:row-fade',
-            )}
-          >
-            {thread.title}
-          </span>
-          <span
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 font-normal text-muted-foreground text-xs tabular-nums not-pointer-coarse:group-hover/row:invisible',
-              closable && 'not-pointer-coarse:group-focus-within/row:invisible',
-            )}
-          >
-            {count || null}
-            {status ? (
-              <span className="grid size-4 place-items-center">
-                <ThreadStatus kind={status} />
-              </span>
-            ) : (
-              <span className={cn(closable && 'pointer-coarse:hidden')}>{formatListTime(thread.actedAt, ctx.now)}</span>
-            )}
-          </span>
+          <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+          {count || status ? (
+            <span className="flex shrink-0 items-center gap-1.5 font-normal text-muted-foreground text-xs tabular-nums">
+              {count || null}
+              {status ? (
+                <span className="grid size-4 place-items-center">
+                  <ThreadStatus kind={status} />
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+          {!status ? (
+            <span
+              className={cn(
+                'shrink-0 font-normal text-muted-foreground text-xs tabular-nums not-pointer-coarse:group-hover/row:hidden',
+                closable && 'pointer-coarse:hidden not-pointer-coarse:group-focus-within/row:hidden',
+              )}
+            >
+              {formatListTime(thread.actedAt, ctx.now)}
+            </span>
+          ) : null}
         </TooltipTrigger>
         <TooltipPopup side="right" align="start" className="max-w-72">
           <span className="flex flex-col gap-0.5 break-words">
@@ -396,7 +394,7 @@ function DraftRow({ draft, current }: { draft: ListedDraft; current: boolean }) 
       >
         <span
           className={cn(
-            'min-w-0 flex-1 truncate not-pointer-coarse:group-hover/row:row-fade',
+            'min-w-0 flex-1 truncate not-pointer-coarse:group-hover/row:me-6',
             !current && 'text-muted-foreground',
           )}
         >
@@ -490,6 +488,7 @@ export function ThreadsSection({
   const [scope, setScope] = useState<ThreadScope>('all')
   const [search, setSearch] = useState(false)
   const [query, setQuery] = useState('')
+  const searchButton = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (currentDraft) setScope('all')
@@ -599,9 +598,10 @@ export function ThreadsSection({
           <Button
             variant="ghost"
             size="icon-sm"
-            className="ms-auto shrink-0"
-            aria-label={tx.search}
-            title={tx.search}
+            ref={searchButton}
+            className="ms-auto shrink-0 aria-expanded:bg-sidebar-accent aria-expanded:text-foreground"
+            aria-label={search ? tx.closeSearch : tx.search}
+            title={search ? tx.closeSearch : tx.search}
             data-thread-search
             aria-expanded={search}
             onClick={() => {
@@ -610,7 +610,7 @@ export function ThreadsSection({
               if (!search) requestAnimationFrame(() => searchRef.current?.focus())
             }}
           >
-            <Search />
+            {search ? <X /> : <Search />}
           </Button>
           <Button
             variant="ghost"
@@ -622,7 +622,7 @@ export function ThreadsSection({
             disabled={filter !== null && !access.grant}
             onClick={start}
           >
-            <Plus />
+            <SquarePen />
           </Button>
         </div>
         {search ? (
@@ -636,6 +636,7 @@ export function ThreadsSection({
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.stopPropagation()
+                searchButton.current?.focus()
                 setSearch(false)
                 setQuery('')
               }

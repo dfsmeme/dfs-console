@@ -2,6 +2,7 @@ import { copyOf, messageImages, messageText, PROJECT_FILE_DRAG_TYPE, parseProjec
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Button } from '@dfs/ui/components/ui/button'
 import { ChatConversation } from '@dfs/ui/components/ui/chat/chat-conversation'
+import { ChatJumpToLatestButton } from '@dfs/ui/components/ui/chat/chat-jump-to-latest-button'
 import { ChatStatusBar } from '@dfs/ui/components/ui/chat/chat-states'
 import { useChatScroll } from '@dfs/ui/components/ui/chat/hooks/use-chat-scroll'
 import { Input } from '@dfs/ui/components/ui/input'
@@ -54,6 +55,7 @@ import {
   providerPreferences,
   refreshProviders,
   reloadProviders,
+  saveDefaults,
   useProviders as useProviderStore,
 } from '@/lib/providers'
 import { dropRef } from '@/lib/ref-drag'
@@ -84,7 +86,6 @@ import { delegateFromView } from '@/lib/view-delegate'
 import {
   type ApprovalDecision,
   type ApprovalResponseBody,
-  type ComposerDefaults,
   type CreateThreadBody,
   canSendToProvider,
   type QuestionAnswer,
@@ -452,12 +453,12 @@ export function ConversationPane({
       return
     }
     setDraftChoice(next)
-    api<ComposerDefaults>('/api/providers/defaults', {
-      method: 'POST',
-      body: { provider: next.provider, model: next.model, permissionMode: next.permissionMode, effort: next.effort },
-    })
-      .then(() => reloadProviders())
-      .catch((e: Error) => setError(e.message))
+    saveDefaults({
+      provider: next.provider,
+      model: next.model,
+      permissionMode: next.permissionMode,
+      effort: next.effort,
+    }).catch((e: Error) => setError(e.message))
   }
 
   const recovering = useRef(false)
@@ -806,7 +807,7 @@ export function ConversationPane({
       })().catch((e: Error) => setError(e.message))
     },
   }
-  const contentClassName = cn(CHAT_COLUMN, 'pt-2 pb-2 @max-[18rem]/conversation:pt-1')
+  const contentClassName = cn(CHAT_COLUMN, 'pt-2 pb-4 @max-[28rem]/conversation:pb-3 @max-[18rem]/conversation:pt-1')
 
   const pane = (
     <div
@@ -847,6 +848,9 @@ export function ConversationPane({
                 />
                 {worktree ? <WorktreeBranch worktree={worktree} className="max-w-[50%] shrink" /> : null}
               </div>
+              {scroll.showJump ? (
+                <ChatJumpToLatestButton onClick={scroll.scrollToLatest}>{copy.jumpLatest}</ChatJumpToLatestButton>
+              ) : null}
               {current && !readOnly ? (
                 <CurrentThreadMenu
                   thread={current}
@@ -881,7 +885,6 @@ export function ConversationPane({
           <ChatConversation
             scroll={scroll}
             label={copy.history}
-            jumpLabel={copy.jumpLatest}
             live="off"
             fade={false}
             data-chat-log

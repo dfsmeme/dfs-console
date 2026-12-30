@@ -1,6 +1,6 @@
+import { transaction } from '@dfs/plugin-server/database'
 import type { Lead, LeadState, LeadVerdict, RunStage, RunView, SourceView, TopicLead } from '../shared/api.ts'
 import type { Database } from './db.ts'
-import { transaction } from './db.ts'
 import { type FeedEntry, linkKey, titleKey } from './feed.ts'
 import { newId } from './ids.ts'
 import { PRESET_SOURCES } from './presets.ts'

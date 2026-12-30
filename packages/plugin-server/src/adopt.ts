@@ -3,15 +3,14 @@ import {
   AddProjectAssetResponse,
   copyOf,
   EDITOR_PLUGIN_ID,
-  hostPluginPath,
   isRemoteThread,
-  PLUGIN_TOKEN_HEADER,
   PROJECT_ASSETS_API,
   REMOTE_ADOPTION_HEADER,
   REMOTE_MACHINE_HEADER,
   TURN_THREAD_HEADER,
 } from '@dfs/contracts'
 import { adoptCopy } from './copy/adopt.ts'
+import { HostApi } from './host-client.ts'
 
 export const ADOPT_TIMEOUT_MS = 11 * 60_000
 
@@ -45,15 +44,15 @@ export function assetAdopter({
   hostUrl,
   token,
   projectId,
-  fetch: call = fetch,
+  fetch,
   timeoutMs = ADOPT_TIMEOUT_MS,
 }: AdoptOptions): AdoptAssets {
+  const host = new HostApi({ hostUrl, token, ...(fetch ? { fetch } : {}) })
   const post = (path: string, body: unknown, signal: AbortSignal, threadId: string | null = null) => {
     const key = remoteAdoption.getStore()
-    return call(`${hostUrl}${hostPluginPath(projectId, EDITOR_PLUGIN_ID, path)}`, {
+    return host.callPlugin(projectId, EDITOR_PLUGIN_ID, path, {
       method: 'POST',
       headers: {
-        [PLUGIN_TOKEN_HEADER]: token ?? '',
         'content-type': 'application/json',
         ...(threadId ? { [TURN_THREAD_HEADER]: threadId } : {}),
         ...(key ? { [REMOTE_ADOPTION_HEADER]: key } : {}),

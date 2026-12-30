@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs'
-import path from 'node:path'
+import { realpathSync, statSync } from 'node:fs'
 import {
   ASSET_API,
   ASSET_ITEM_KEY,
@@ -7,14 +6,18 @@ import {
   AssetCardResponse,
   type CitationSource,
   copyOf,
+  isAssetPath,
   type Language,
   localized,
   PLUGIN_TOKEN_HEADER,
   pluginBase,
 } from '@dfs/contracts'
+import { z } from 'zod'
 import { assetCardsAgentText } from '../agent-text/threads/asset-cards.ts'
 import { assetCardsCopy } from '../copy/threads/asset-cards.ts'
+import { hostPathOf, readableSegments, realRoot } from '../file-listing.ts'
 import type { PluginHost } from '../plugins/host.ts'
+import { isInside } from '../projects.ts'
 
 export type FreshCard = { ok: true; title: string; text: string } | { ok: false; error: string; gone: boolean }
 
@@ -28,9 +31,20 @@ export interface AssetCardsOptions {
   timeoutMs?: number
 }
 
-interface DetailUse {
-  projectId?: unknown
-  path?: unknown
+const AssetUses = z.object({
+  asset: z.object({ usedBy: z.array(z.object({ projectId: z.string(), path: z.string() })) }),
+})
+
+function placement(dir: string, relative: string): 'here' | 'missing' | 'unknown' {
+  const segments = isAssetPath(relative) ? readableSegments(relative) : null
+  if (!segments) return 'unknown'
+  const root = realRoot(dir)
+  try {
+    const file = realpathSync(hostPathOf(root, segments))
+    return isInside(file, root) && statSync(file).isFile() ? 'here' : 'unknown'
+  } catch (error) {
+    return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '') ? 'missing' : 'unknown'
+  }
 }
 
 export class AssetCards implements FreshCards {
@@ -76,24 +90,26 @@ export class AssetCards implements FreshCards {
       if (!parsed.success) return { ok: false, error: copy.badAnswer(name), gone: false }
       const card = parsed.data.card
       if (!card) return { ok: false, error: copy.gone, gone: true }
-      const missing = await this.#missing(base, target.token, id, projectId).catch(() => [])
+      const dir = this.#options.projectDir(projectId)
+      const paths = dir && (parsed.data.paths ?? (await this.#listedPaths(base, target.token, id, projectId)))
       const say = assetCardsAgentText[language]
-      const text = missing.length ? [card.text, say.notPulled(missing.join(say.separator))].join('\n') : card.text
+      const found = dir && paths ? paths.map((relative) => ({ relative, state: placement(dir, relative) })) : null
+      const missing = found?.filter(({ state }) => state === 'missing').map(({ relative }) => relative) ?? []
+      const text = [
+        card.text,
+        ...(missing.length ? [say.notPulled(missing.join(say.separator))] : []),
+        ...(!found || found.some(({ state }) => state === 'unknown') ? [say.placementUnknown] : []),
+      ].join('\n')
       return { ok: true, title: card.title, text }
     } catch (error) {
       return { ok: false, error: copy.unreachable(name, (error as Error).message), gone: false }
     }
   }
 
-  async #missing(base: string, token: string, id: string, projectId: string) {
-    const dir = this.#options.projectDir(projectId)
-    if (!dir) return []
-    const body = (await this.#get(`${base}${ASSET_API.asset(id)}`, token)) as {
-      asset?: { usedBy?: DetailUse[] } | null
-    }
-    return (body.asset?.usedBy ?? [])
-      .filter((use) => use.projectId === projectId && typeof use.path === 'string')
-      .map((use) => use.path as string)
-      .filter((relative) => !existsSync(path.join(dir, ...relative.split('/'))))
+  async #listedPaths(base: string, token: string, id: string, projectId: string) {
+    const body = AssetUses.safeParse(await this.#get(`${base}${ASSET_API.asset(id)}`, token).catch(() => null))
+    return body.success
+      ? body.data.asset.usedBy.filter((use) => use.projectId === projectId).map((use) => use.path)
+      : null
   }
 }

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ToolImage } from '../shared/api.ts'
 import { MediaStore } from './media.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
 import {
   addProject,
   echoPlugin,
@@ -10,8 +11,6 @@ import {
   type FakeSession,
   makeVideoRepo,
   pairCookie,
-  startTestConsole,
-  type TestConsole,
   tempDir,
   until,
 } from './testing.ts'

@@ -59,7 +59,7 @@ await stageServerDir({
 })
 
 cpSync(join(desktopDir, 'build', 'shell'), join(appDir, 'shell'), { recursive: true })
-for (const icon of ['icon.png', 'tray.png', 'tray@2x.png']) {
+for (const icon of ['icon.png', 'tray.png', 'tray@2x.png', 'trayTemplate.png', 'trayTemplate@2x.png']) {
   cpSync(join(desktopDir, 'resources', icon), join(appDir, 'resources', icon))
 }
 writeJson(join(appDir, 'package.json'), appManifest)

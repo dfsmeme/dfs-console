@@ -1,14 +1,17 @@
 import { codexPluginDir, codexSessions, lastCodexSession } from '@dfs/contracts/codex-plugin'
 import type { CodexPluginState, CodexPluginStatus } from '@dfs/contracts/desktop'
-import { type Codex, ownRegistration, type PluginPackage, type Registration, readRegistration } from './install.ts'
+import { type Codex, ownRegistration, readRegistration } from './install.ts'
+import { codexCopyDir, editsOf, newerThan } from './installed.ts'
+import type { PluginPackage, Registration } from './package.ts'
 
-type Plugin = Pick<CodexPluginStatus, 'state' | 'codex' | 'version' | 'latest' | 'problem'>
+type Plugin = Pick<CodexPluginStatus, 'state' | 'codex' | 'version' | 'latest' | 'edited' | 'problem'>
 
 function stateOf(registration: Registration | null, dataDir: string, latest: string): CodexPluginState {
   if (!registration) return 'not-installed'
   if (!ownRegistration(registration, codexPluginDir(dataDir))) return 'elsewhere'
   if (!registration.enabled) return 'disabled'
-  if (registration.version !== latest) return 'outdated'
+  if (registration.version !== latest)
+    return registration.version && newerThan(registration.version, latest) ? 'newer' : 'outdated'
   const sessions = codexSessions(dataDir)
   if (sessions.includes(latest)) return 'connected'
   return sessions.length || lastCodexSession(dataDir) !== latest ? 'reopen' : 'idle'
@@ -18,8 +21,9 @@ export async function pluginStatus(
   dataDir: string,
   plugin: PluginPackage,
   open: () => Promise<Codex | null>,
+  copyOfVersion: (version: string) => string = codexCopyDir,
 ): Promise<Plugin> {
-  const base = { codex: null, version: null, latest: plugin.version, problem: null }
+  const base = { codex: null, version: null, latest: plugin.version, edited: [], problem: null }
   let codex: Codex | null = null
   try {
     codex = await open()
@@ -30,6 +34,7 @@ export async function pluginStatus(
       state: stateOf(registration, dataDir, plugin.version),
       codex: { from: codex.from, version: codex.version },
       version: registration?.version ?? null,
+      edited: registration ? editsOf(registration, registration.version && copyOfVersion(registration.version)) : [],
     }
   } catch (error) {
     return {

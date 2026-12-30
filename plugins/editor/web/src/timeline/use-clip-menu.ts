@@ -1,4 +1,5 @@
 import type { MenuOpenedBy } from '@dfs/ui/lib/context-menu'
+import { elementAnchor, type MenuAnchor, pointAnchor, swallowRelease } from '@dfs/ui/lib/use-context-menu'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { focusTaken } from '@/lib/context-menu'
 import { useHostVisible } from '@/lib/host'
@@ -14,10 +15,6 @@ import type { Selected } from './references'
 import { hideTip } from './tooltip'
 import type { TimelineItem, Track } from './tracks'
 
-export interface MenuAnchor {
-  getBoundingClientRect: () => DOMRect
-}
-
 export interface ClipMenuState {
   item: TimelineItem
   anchor: MenuAnchor
@@ -29,21 +26,7 @@ export interface ClipMenuState {
 const KEYBOARD_ECHO_MS = 600
 const SCROLL_GRACE_MS = 300
 const SCROLL_SLOP = 2
-const RELEASE_CLICK_MS = 400
 const MENU_POPUP = '[data-slot="context-menu-popup"]'
-
-function pointAnchor(x: number, y: number): MenuAnchor {
-  return { getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) }
-}
-
-function elementAnchor(element: Element): MenuAnchor {
-  return {
-    getBoundingClientRect: () => {
-      const rect = element.getBoundingClientRect()
-      return DOMRect.fromRect({ x: rect.left + Math.min(16, rect.width / 2), y: rect.bottom, width: 0, height: 0 })
-    },
-  }
-}
 
 export function clipElement(scroller: HTMLElement | null, key: string) {
   return scroller?.querySelector<HTMLElement>(`[data-item="${CSS.escape(key)}"]`) ?? null
@@ -90,21 +73,6 @@ export function useClipMenu(
     const cancelPress = () => {
       if (press) clearTimeout(press.timer)
       press = null
-    }
-    const swallowRelease = () => {
-      const swallow = (event: Event) => {
-        event.preventDefault()
-        event.stopPropagation()
-      }
-      const stop = () => {
-        window.removeEventListener('click', swallow, { capture: true })
-        window.removeEventListener('pointerup', later, { capture: true })
-        window.removeEventListener('pointercancel', later, { capture: true })
-      }
-      const later = () => setTimeout(stop, RELEASE_CLICK_MS)
-      window.addEventListener('click', swallow, { capture: true })
-      window.addEventListener('pointerup', later, { capture: true })
-      window.addEventListener('pointercancel', later, { capture: true })
     }
     const onContextMenu = (event: MouseEvent) => {
       const found = clipOf(event.target)

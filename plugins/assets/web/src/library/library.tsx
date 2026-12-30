@@ -27,6 +27,7 @@ import { isMobileLayout } from '@dfs/ui/lib/view-layout'
 import { FolderSymlink, Images, ListFilter, Plus, SquareCheck, TriangleAlert, Upload, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BarAction } from '@/components/bar-action'
+import { KeptTail } from '@/components/kept-tail'
 import {
   assignCollections,
   createCollection,
@@ -48,6 +49,7 @@ import {
   postViewParams,
   useHostModal,
   usePageActions,
+  useSelectedRefs,
 } from '@/lib/host'
 import { watchMobileLayout } from '@/lib/view-layout'
 import { sortedBy, toggledGroup, useViewPrefs, type ViewPrefs } from '@/lib/view-prefs'
@@ -86,6 +88,7 @@ import { childFolders, folderCount } from './folder-view'
 import { handOffCard, usedInProject } from './hand-off'
 import { ImportDialog } from './import-dialog'
 import { hasUnseenImportResult, importSummary, isImportRunning } from './import-result'
+import { splitTail } from './kept-tail'
 import { listCountText, listEmpty } from './list-count'
 import { LocationTrail, SourceToggle, useCrumbFocus } from './location-bar'
 import { OfflineButton } from './offline'
@@ -175,6 +178,7 @@ function useMobileLayout() {
 }
 
 const PICKED_CHECK_MS = 250
+const STACK_FILTERS_BELOW = 600
 const DISPLAY_INLINE_WIDTH = 480
 const SORT_LABEL_WIDTH = 640
 const SORT_LABEL_WIDTH_MOBILE = 400
@@ -217,6 +221,7 @@ export function Library() {
   const combined = !state.source && machine === ALL_MACHINES && remoteShown.length > 0
   const filterBarRef = useRef<HTMLDivElement>(null)
   const barWidth = useWidth(filterBarRef)
+  const stacked = mobile || (!layout.nav && barWidth < STACK_FILTERS_BELOW)
   const roomy = barWidth >= TRAIL_WIDTH
   const gridRef = useRef<HTMLDivElement>(null)
   const sourcePanel = useId()
@@ -415,6 +420,13 @@ export function Library() {
   useEffect(() => {
     if (list) refreshPicked(list.assets)
   }, [list, refreshPicked])
+  useSelectedRefs(
+    PICKING
+      ? null
+      : (multi.active ? [...multi.picked.keys()] : detail && detail.id === state.asset ? [detail.id] : []).map(
+          (id) => ({ kind: 'asset', id }),
+        ),
+  )
   const pickedIds = useRef<readonly string[]>([])
   pickedIds.current = [...multi.picked.keys()]
   const pickedCheck = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -867,17 +879,16 @@ export function Library() {
   const filterBar = (
     <div
       ref={filterBarRef}
-      className="flex h-12 shrink-0 items-center gap-x-1.5 gap-y-2 border-b px-4 max-sm:h-20 max-sm:flex-wrap max-sm:content-center"
+      className={cn(
+        'flex shrink-0 items-center gap-x-1.5 gap-y-2 border-b px-4',
+        stacked ? 'h-20 flex-wrap content-center' : 'h-12',
+      )}
       data-filter-bar
     >
-      {mobile ? (
-        <div className="flex min-w-0 basis-full items-center gap-1.5">
-          <div className="min-w-0 flex-1">{search}</div>
-          {viewControls}
-        </div>
-      ) : (
-        <div className="min-w-0 max-w-72 flex-1 basis-0">{search}</div>
-      )}
+      <div className={cn('flex min-w-0 items-center gap-1.5', stacked ? 'basis-full' : 'max-w-72 flex-1 basis-0')}>
+        <div className="min-w-0 flex-1">{search}</div>
+        {stacked ? viewControls : null}
+      </div>
       {layout.nav ? null : (
         <>
           {navButton}
@@ -885,7 +896,7 @@ export function Library() {
         </>
       )}
       <KindFilter kind={state.kind} counts={list?.facets.kinds} onChange={(kind) => update({ kind })} />
-      {mobile ? null : viewControls}
+      {stacked ? null : viewControls}
     </div>
   )
 
@@ -940,6 +951,7 @@ export function Library() {
     <SelectionPanel
       items={pickedItems}
       nameOf={(asset) => asset.name}
+      renderName={(asset) => <KeptTail parts={splitTail(asset.name)} title={asset.name} />}
       thumb={(asset) => <AssetVisual asset={asset} small />}
       onRemove={multi.toggle}
       all={allListed}

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { CreatedTargets, PluginCard } from './console-links.ts'
 import { LANGUAGE_CHANGED_EVENT, Language } from './i18n.ts'
 import { ProjectId } from './ids.ts'
-import { ItemKindId, pluginBase, splitPluginPath } from './plugin.ts'
+import { ItemKindId, PluginId, pluginBase, splitPluginPath } from './plugin.ts'
 import { ToolAudience } from './tool-audience.ts'
 
 export const HOST_API_PREFIX = '/host/'
@@ -15,6 +15,7 @@ export const HOST_GENERATE_PATH = '/host/generate'
 export const PLUGIN_CALLER_HEADER = 'x-dfs-caller-plugin'
 export const PROJECT_REMOVED_EVENT = 'project-removed'
 export const USED_ITEMS_CHANGED_EVENT = 'used-items-changed'
+export const PROJECT_ITEMS_CHANGED_EVENT = 'project-items-changed'
 export const TURN_STOPPED_EVENT = 'turn-stopped'
 
 export function hostThreadPath(threadId: string) {
@@ -46,6 +47,7 @@ export const HostEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal(PROJECT_REMOVED_EVENT), projectId: ProjectId }),
   z.object({ type: z.literal(LANGUAGE_CHANGED_EVENT), language: Language }),
   z.object({ type: z.literal(USED_ITEMS_CHANGED_EVENT), kinds: z.array(ItemKindId) }),
+  z.object({ type: z.literal(PROJECT_ITEMS_CHANGED_EVENT), projectId: ProjectId, plugin: PluginId }),
   z.object({ type: z.literal(TURN_STOPPED_EVENT), threadId: z.string().min(1).max(100) }),
 ])
 

@@ -9,7 +9,7 @@ import { DATABASE_EXIT_CODE, DESKTOP_ENV, describeDataDirLock, LOCKED_EXIT_CODE 
 import { desktopExecutable, type LocalConsole } from '@dfs/contracts/local-console'
 import { callControl, controlTarget, type LocalWorkspace } from '@dfs/contracts/local-control'
 import { serviceCopy } from '../copy/service.ts'
-import { processAlive, readDataDirLock } from '../data-dir-lock.ts'
+import { activeLock } from '../data-dir-lock.ts'
 import { serviceLogPath, takeOpeningFailure } from '../service-log.ts'
 import { portAvailable, portOwner } from './instance.ts'
 
@@ -20,11 +20,6 @@ export function desktopVersion() {
   } catch {
     return 'dev'
   }
-}
-
-export function activeLock(dataDir: string) {
-  const lock = readDataDirLock(dataDir)
-  return lock && processAlive(lock.pid) ? lock : null
 }
 
 export async function workspace(dataDir: string) {

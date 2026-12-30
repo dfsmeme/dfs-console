@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { AssetBrief, AssetKind } from '@dfs/contracts'
+import type { AssetBrief, AssetKind, AssetWords } from '@dfs/contracts'
 import type { Shrinker } from './media.ts'
 
 export const PROJECT_ID = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8S9'
@@ -34,6 +34,7 @@ export function writeFile(root: string, rel: string, content: string | Buffer) {
 export class FakeLibrary {
   readonly assets = new Map<string, { brief: AssetBrief; localPath: string | null }>()
   readonly previews = new Set<string>()
+  readonly words = new Map<string, AssetWords>()
   down = false
 
   addAsset(
@@ -88,6 +89,7 @@ export class FakeLibrary {
         headers: { 'content-type': 'video/mp4', ...(range ? { 'content-range': 'bytes 0-2/3' } : {}) },
       })
     }
+    if (parts.at(-1) === 'words') return Response.json(this.words.get(parts.at(-2) as string) ?? [])
     if (parts.at(-1) === 'content') {
       const found = this.assets.get(parts.at(-2) as string)
       return Response.json({ asset: found?.brief ?? null, localPath: found?.localPath ?? null })

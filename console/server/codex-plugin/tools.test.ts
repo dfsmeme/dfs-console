@@ -45,7 +45,14 @@ let answers: Record<
 let web: Awaited<ReturnType<typeof startHttpServer>>
 let calls = 0
 
-const caller = (thread = 'thread-aaaa', call = `call-${++calls}`): CodexCaller => ({ thread, turn: 'turn-1', call })
+const caller = (thread = 'thread-aaaa', call = `call-${++calls}`): CodexCaller => ({
+  thread,
+  turn: 'turn-1',
+  call,
+  cwd: null,
+  forkedFrom: null,
+  own: true,
+})
 const dirOf = (project: string) => join(tmp.dir, project === ONE ? 'one' : 'two')
 const textOf = (result: CallToolResult) =>
   result.content.map((part) => (part.type === 'text' ? part.text : part.type)).join('\n')
@@ -75,7 +82,12 @@ function build() {
     db,
     projects,
     host: {
-      plugins: [plugin('assets', 'global'), plugin('storyboard', 'project'), plugin('editor', 'project')],
+      plugins: [
+        plugin('assets', 'global'),
+        plugin('styles', 'global'),
+        plugin('storyboard', 'project'),
+        plugin('editor', 'project'),
+      ],
       ensureStarted: async () => ({ state: 'running' }),
       acquire: () => target,
     } as never,
@@ -96,6 +108,11 @@ function build() {
       },
     },
     checkpoints: new Checkpoints({ db, dir: join(tmp.dir, 'checkpoints') }),
+    create: async ({ slug }) =>
+      slug === 'taken'
+        ? { ok: false, error: '已经有了', cleanup: null, step: null, retry: null }
+        : { ok: true, id: TWO, name: slug },
+    sources: () => [],
   })
 }
 
@@ -139,6 +156,10 @@ beforeEach(async () => {
     const chunks: Buffer[] = []
     req.on('data', (chunk) => chunks.push(chunk))
     req.on('end', () => {
+      if (req.url?.endsWith('api/main-style'))
+        return res
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ main: 'sty_main', brandIds: ['sty_brand'] }))
       const { params } = JSON.parse(Buffer.concat(chunks).toString()) as {
         params: { name: string; arguments: Record<string, unknown> }
       }
@@ -208,6 +229,74 @@ describe('Codex 对话的项目授权', () => {
     expect(read()).toBe('a\nb\nc\nd\ne\n')
   })
 
+  it('只改对话当前的项目：换走后旧授权还在也写不进去，排队的写入不落下，换回来不用重新授权', async () => {
+    grant()
+    const bound = () => tools.listing(caller()).bound
+    expect(bound()).toMatchObject({ project: ONE, origin: 'chosen' })
+    grant('read', false, TWO)
+    expect(bound().project).toBe(ONE)
+    busy = '主会话'
+    const waiting = edit('b', 'B')
+    tools.bind(caller(), TWO)
+    await expect(waiting).rejects.toThrow('现在让这个对话用「002_b」')
+    busy = null
+    await expect(edit('b', 'B')).rejects.toThrow('没有改「测评」')
+    await expect(tools.undo(caller(), ONE, null, false)).rejects.toThrow('没有改「测评」')
+    await expect(edit('b', 'B', caller(), TWO)).rejects.toThrow('权限不够')
+    expect(textOf(await tools.call(caller(), ONE, 'get_edit', {}))).toBe('好')
+    expect([read(ONE), read(TWO)]).toEqual(['a\nb\nc\nd\ne\n', 'a\nb\nc\nd\ne\n'])
+    tools.bind(caller(), null)
+    await expect(edit('b', 'B')).rejects.toThrow('没有给这个对话选项目')
+    tools.bind(caller(), ONE)
+    await edit('b', 'B')
+    expect(read(ONE)).toBe('a\nB\nc\nd\ne\n')
+  })
+
+  it('派生的对话沿用项目，不沿用授权；同一个项目在两个对话里权限各算各的', async () => {
+    grant()
+    const fork = { ...caller('thread-fork'), forkedFrom: 'thread-aaaa' }
+    expect(tools.listing(fork).bound).toMatchObject({ project: ONE, origin: 'fork' })
+    await expect(tools.call(fork, ONE, 'get_edit', {})).rejects.toThrow('还没有允许')
+    grant('read', false, ONE, 'thread-fork')
+    await expect(edit('b', 'B', caller('thread-fork'))).rejects.toThrow('权限不够')
+    await edit('b', 'B')
+    expect(read(ONE)).toBe('a\nB\nc\nd\ne\n')
+  })
+
+  it('新建的项目关联到这个对话，不带授权；没建成时说原因，关联不变', async () => {
+    const create = async (slug: string) =>
+      tools
+        .actions()
+        ['codex-access']?.({ action: 'create', caller: caller(), slug, title: '' }, new AbortController().signal)
+    const made = await create('demo')
+    expect(made).toMatchObject({ created: TWO, bound: { project: TWO, origin: 'chosen' } })
+    expect(tools.projects(caller()).every(({ access }) => access === null)).toBe(true)
+    await expect(create('taken')).rejects.toThrow('已经有了')
+    expect(() => tools.bind(caller(), 'prj_none')).toThrow('没有这个项目')
+    expect(tools.listing(caller()).bound.project).toBe(TWO)
+  })
+
+  it('草稿共用的线程不记项目、不授权，变成对话后照用户选的带过去', async () => {
+    const draft = { ...caller('thread-draft', undefined), call: null, own: false }
+    const access = (body: object) =>
+      tools.actions()['codex-access']?.({ caller: draft, ...body }, new AbortController().signal)
+    expect(() => tools.bind(draft, ONE)).toThrow('认不出')
+    expect(() => tools.grant(draft, ONE, { scope: 'read', library: false })).toThrow('认不出')
+    expect(await access({ action: 'create', slug: 'demo', title: '' })).toMatchObject({
+      created: TWO,
+      own: false,
+      bound: { project: null, origin: null },
+    })
+    const talk = { ...draft, thread: 'thread-first', own: true }
+    expect(await access({ action: 'bind', caller: talk, project: ONE, carry: true })).toMatchObject({
+      own: true,
+      bound: { project: ONE, origin: 'chosen' },
+    })
+    expect(tools.projects(talk).every(({ access }) => access === null)).toBe(true)
+    expect(tools.listing(draft)).toMatchObject({ own: false, bound: { project: null } })
+    expect(tools.listing({ ...talk, own: false }).own).toBe(true)
+  })
+
   it('两个对话、两个项目同时写，各写各的，记录互相看不到', async () => {
     grant()
     grant('edit', false, TWO, 'thread-bbbb')
@@ -259,6 +348,30 @@ describe('素材只在项目范围内', () => {
     expect(JSON.parse(shown)).toMatchObject({ id: OWN, usedBy: [{ projectId: ONE }] })
     expect(shown).not.toContain(TWO)
     expect(shown).not.toContain('/home/x')
+  })
+})
+
+describe('项目的风格和约定', () => {
+  it('普通授权只读得到这个项目用的风格，别的要整个风格库的授权', async () => {
+    grant('read')
+    for (const id of ['sty_main', 'sty_brand']) await tools.call(caller(), ONE, 'get_usage', { id })
+    expect(seen.map(({ tool }) => tool)).toEqual(['get_usage', 'get_usage'])
+    for (const id of ['sty_other', undefined, ['sty_main']])
+      await expect(tools.call(caller(), ONE, 'get_usage', { id })).rejects.toThrow('它用的风格')
+    grant('read', true)
+    await tools.call(caller(), ONE, 'get_usage', { id: 'sty_other' })
+  })
+
+  it('项目约定要这个对话对这个项目的授权，收回后读不到；通用规矩不用授权', () => {
+    writeText(join(dirOf(ONE), 'AGENTS.md'), '口播用第一人称')
+    expect(tools.guide({ ...caller(), thread: null }, 'general', null)).not.toContain('第一人称')
+    expect(() => tools.guide(caller(), 'general', ONE)).toThrow('还没有允许')
+    grant('read')
+    expect(tools.guide(caller(), 'general', ONE)).toContain('口播用第一人称')
+    expect(() => tools.guide(caller('thread-bbbb'), 'general', ONE)).toThrow('还没有允许')
+    expect(() => tools.guide(caller(), 'general', TWO)).toThrow('还没有允许')
+    tools.revoke(caller(), ONE)
+    expect(() => tools.guide(caller(), 'general', ONE)).toThrow('还没有允许')
   })
 })
 

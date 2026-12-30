@@ -78,8 +78,15 @@ export function PublishingSections({
 
   if (!view)
     return (
-      <div className="flex items-center gap-2 border-t pt-4 text-muted-foreground text-xs" data-testid="publishing">
-        {api.error ?? copy.loading}
+      <div
+        id="publishing-status"
+        tabIndex={-1}
+        className="flex items-center gap-2 border-t pt-4 text-muted-foreground text-xs"
+        data-testid="publishing"
+      >
+        <span className="min-w-0 break-words" role={api.error ? 'alert' : 'status'}>
+          {api.error ?? copy.loading}
+        </span>
         {api.error ? (
           <Button variant="outline" size="xs" onClick={() => void api.load()}>
             {copy.retry}
@@ -90,9 +97,15 @@ export function PublishingSections({
   return (
     <div className="flex flex-col gap-4" data-testid="publishing">
       {api.error ? (
-        <p role="alert" className="text-destructive-foreground text-xs">
-          {api.error}
-        </p>
+        <div
+          role="alert"
+          className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background py-2 text-destructive-foreground text-xs"
+        >
+          <span className="min-w-0 flex-1 break-words">{api.error}</span>
+          <Button variant="outline" size="xs" onClick={() => void api.load()}>
+            {copy.reload}
+          </Button>
+        </div>
       ) : null}
       {note ? (
         <p
@@ -102,7 +115,7 @@ export function PublishingSections({
           {note.text}
         </p>
       ) : null}
-      <div ref={covers}>
+      <div id="render-covers" tabIndex={-1} ref={covers}>
         <Section
           title={copy.covers}
           action={button('covers', copy.makeCovers, () => ({
@@ -123,7 +136,7 @@ export function PublishingSections({
           />
         </Section>
       </div>
-      <div ref={publishing}>
+      <div id="render-ideas" tabIndex={-1} ref={publishing}>
         <Section
           title={copy.ideas}
           count={view.ideas.length ? copy.count(view.ideas.length) : undefined}
@@ -135,16 +148,18 @@ export function PublishingSections({
           <Ideas view={view} api={api} />
         </Section>
       </div>
-      <Section
-        title={copy.activities}
-        count={view.activities.length ? copy.entries(view.activities.length) : undefined}
-        action={button('activities', copy.findActivities, () => ({
-          title: text().activitiesTitle(record.round),
-          text: text().activities(record.round),
-        }))}
-      >
-        <Activities view={view} api={api} now={now} />
-      </Section>
+      <div id="render-activities" tabIndex={-1}>
+        <Section
+          title={copy.activities}
+          count={view.activities.length ? copy.entries(view.activities.length) : undefined}
+          action={button('activities', copy.findActivities, () => ({
+            title: text().activitiesTitle(record.round),
+            text: text().activities(record.round),
+          }))}
+        >
+          <Activities view={view} api={api} now={now} />
+        </Section>
+      </div>
     </div>
   )
 }

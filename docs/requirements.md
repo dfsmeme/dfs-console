@@ -63,12 +63,12 @@
 
 | 顺序 | 要验的结果 | 故事 |
 |---|---|---|
-| 1 联调 | 开发时反复试改动，既能用浏览器，也能用真实设备，无须每次重装 | [Linux 三实例](stories/0212-isolated-consoles.md) · [Windows 真机](stories/0213-windows-dev-instance.md) · [Mac 客户端](stories/0214-mac-dev-client.md) · [真实助手](stories/0215-remote-test-session.md) |
+| 1 联调 | 开发时在 Linux 上反复试改动，用浏览器核对，无须每次重装。真实 Mac 和 Windows 上的核对用安装包 | [Linux 三实例](stories/0212-isolated-consoles.md) · [真实助手](stories/0215-remote-test-session.md) |
 | 2 互连 | 一次安装，逐台相连，双方各自授权，能同时使用本机和远端 | [安装与命令行](stories/0216-one-desktop-install.md) · [添加电脑](stories/0129-desktop-client.md) · [项目授权](stories/0205-grant-remote-project.md) |
 | 3 协作 | 分别选助手和项目，委托时按本轮卡片交接项目素材，Mac 合盖后工作继续，重连不重复执行 | [会话隔离](stories/0206-codex-remote-session-isolated.md) · [选择助手和项目](stories/0217-choose-agent-and-project.md) · [执行端断线、恢复与版本核对](stories/0211-remote-disconnect-revoke-version.md) · [操作端离线](stories/0218-offline-initiator.md) · [收件箱](stories/0190-inbox.md) |
 | 4 个人定制 | 用户能在使用中修正行为并保留修改，底层安全机制始终受保护 | [修改与恢复](stories/0222-personal-change-recovery.md) · [界面](stories/0219-personal-ui.md) · [交互](stories/0220-personal-interactions.md) · [后台业务](stories/0221-personal-business-rules.md) |
 
-首轮联调只验证变更能在对应设备上试用。三机共同完成一个任务需另过协作验收。个人修改跟随启用它的电脑，和联调分发、正式升级分别验收。
+首轮联调只验证变更能在隔离的工作台上试用。三机共同完成一个任务需另过协作验收。个人修改跟随启用它的电脑，和正式升级分别验收。
 
 ## 技术约束
 

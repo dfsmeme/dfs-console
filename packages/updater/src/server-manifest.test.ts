@@ -11,6 +11,7 @@ import {
   checkServerManifest,
   compareReleases,
   SERVER_MANIFEST_FILE,
+  SERVER_MANIFEST_FORMAT,
   type ServerManifest,
   serverSource,
   signServerManifest,
@@ -81,9 +82,14 @@ describe('自用通道的清单', () => {
     expect(release.seen.sequence).toBe(2)
   })
 
-  it('桌面的清单、别的私钥签的、改过内容的：一概不认', async () => {
+  it('桌面的清单、停用的试用清单、别的私钥签的、改过内容的：一概不认', async () => {
     publish(signEnvelope('dfs-console-update-v1', manifest(), [personal]))
     await expect(read()).rejects.toMatchObject({ kind: 'bad-content' })
+    const trial = signEnvelope('dfs-console-trial-v1', { ...manifest(), channel: 'trial' }, [personal])
+    publish(trial)
+    await expect(read()).rejects.toMatchObject({ kind: 'bad-content' })
+    publish(JSON.stringify({ ...JSON.parse(trial), format: SERVER_MANIFEST_FORMAT }))
+    await expect(read()).rejects.toMatchObject({ kind: 'bad-signature' })
     publish(signServerManifest(manifest(), [desktop]))
     await expect(read()).rejects.toMatchObject({ kind: 'bad-signature' })
     const signed = JSON.parse(signServerManifest(manifest(), [personal]))

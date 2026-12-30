@@ -106,6 +106,17 @@ export function latestDone(records: readonly RenderRecord[]) {
   return records.find((record) => record.result === 'done') ?? null
 }
 
+export function storeStatusOf({ store, outExists }: Pick<RenderRecord, 'store' | 'outExists'>) {
+  const stored = store.state === 'stored'
+  const saving = store.state === 'pending' || store.state === 'storing'
+  return {
+    status: stored ? 'stored' : saving ? 'storing' : store.state === 'unavailable' ? 'notStored' : 'storeFailed',
+    problem: !stored && !saving,
+    showPath: outExists || !stored,
+    retry: outExists && store.state === 'failed',
+  } as const
+}
+
 export interface RenderSource {
   url: string
   kind: 'out' | 'library'

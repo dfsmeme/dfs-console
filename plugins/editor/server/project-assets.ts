@@ -77,7 +77,7 @@ export function hostLibrary(host: HostClient): LibraryApi {
       ),
     content: async (id, preserve) =>
       AssetContent.parse(await host.json(null, ASSETS_PLUGIN_ID, ASSET_API.content(id, preserve))),
-    open: (id, signal) => host.call(null, ASSETS_PLUGIN_ID, ASSET_API.file(id), { signal }),
+    open: (id, signal) => host.callPlugin(null, ASSETS_PLUGIN_ID, ASSET_API.file(id), { signal }),
   }
 }
 

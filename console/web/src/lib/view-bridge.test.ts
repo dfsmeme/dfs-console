@@ -23,8 +23,6 @@ import {
   CITE_WAIT_MS,
   contextSummary,
   contextText,
-  hostContext,
-  hostContextPoster,
   inAppLink,
   joinWorkspace,
   leaveWorkspace,
@@ -45,6 +43,7 @@ import {
   viewContextSummary,
   workspaceOwner,
 } from './view-bridge'
+import { hostContext, hostContextPoster } from './view-messages'
 
 const request = {
   method: VIEW_MESSAGE,

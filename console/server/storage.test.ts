@@ -8,17 +8,8 @@ import { tildePath } from '../shared/home-path.ts'
 import { openDatabase } from './db.ts'
 import { NOT_ABSOLUTE } from './paths.ts'
 import { MOVE_BUSY, STORAGE_MOVE_KEY, Storage } from './storage.ts'
-import {
-  CONSOLE_REPO,
-  echoGlobalPlugin,
-  makeVideoRepo,
-  pairCookie,
-  startTestConsole,
-  type TestConsole,
-  tempDir,
-  until,
-  writeText,
-} from './testing.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
+import { CONSOLE_REPO, echoGlobalPlugin, makeVideoRepo, pairCookie, tempDir, until, writeText } from './testing.ts'
 
 let scratch: ReturnType<typeof tempDir>
 
@@ -31,12 +22,11 @@ afterEach(() => {
   scratch.remove()
 })
 
-function bareStorage(options: { projectDirs?: string[]; fixedStorage?: boolean } = {}) {
+function bareStorage(options: { projectDirs?: string[] } = {}) {
   const db = openDatabase(':memory:')
   return new Storage({
     db,
     home: join(scratch.dir, 'home'),
-    fixedStorage: options.fixedStorage,
     userHome: scratch.dir,
     consoleRepo: CONSOLE_REPO,
     plugins: () => [echoGlobalPlugin()],
@@ -46,15 +36,6 @@ function bareStorage(options: { projectDirs?: string[]; fixedStorage?: boolean }
 }
 
 describe('存储目录的检查', () => {
-  it('联调实例只用自己的存储目录，不创建或迁移到指定的其他目录', async () => {
-    const storage = bareStorage({ fixedStorage: true })
-    const other = join(scratch.dir, 'outside')
-    expect(await storage.change(other)).toMatchObject({ ok: false })
-    expect(storage.checkDir(other).ok).toBe(false)
-    expect(storage.dir()).toBe(storage.defaultDir)
-    expect(existsSync(other)).toBe(false)
-  })
-
   it('默认在家目录的 storage/，启动时建好', () => {
     const storage = bareStorage()
     expect(storage.dir()).toBe(join(scratch.dir, 'home', 'storage'))

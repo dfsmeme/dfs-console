@@ -26,6 +26,7 @@ import { MAINTENANCE_UPLOAD_MS } from '@dfs/contracts/desktop'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { cacheDirFrom, dataDirFrom, hostUrlFrom } from '@dfs/plugin-server/config'
 import { migrateOnly } from '@dfs/plugin-server/database'
 import { serveDevPages } from '@dfs/plugin-server/dev-pages'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
@@ -40,7 +41,7 @@ import { adoptOffline, createApp } from './app.ts'
 import { AssetNotes } from './asset-notes.ts'
 import { Catalog } from './catalog.ts'
 import { Collector } from './collector.ts'
-import { cacheDirFrom, dataDirFrom, hostUrlFrom, storageFrom } from './config.ts'
+import { storageFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { DB_FILE, openDatabase } from './db.ts'
@@ -106,15 +107,15 @@ let settingDeclarations: SettingDeclaration[]
 try {
   settingDeclarations = loadSettingDeclarations()
 } catch (error) {
-  console.error((): string => copyOf(mainCopy).errorLine((error as Error).message))
+  console.error(copyOf(mainCopy).errorLine((error as Error).message))
   process.exit(2)
 }
 const settings = new AssetsSettingsStore(settingDeclarations, readPluginSettings(settingDeclarations, process.env))
 delete process.env[PLUGIN_SETTINGS_ENV]
 const gate = new StorageGate(storageFrom(process.env, values.storage))
 delete process.env[PLUGIN_STORAGE_ENV]
-const dataDir = dataDirFrom(process.env)
-const cacheDir = cacheDirFrom(process.env)
+const dataDir = dataDirFrom(process.env, PLUGIN.id)
+const cacheDir = cacheDirFrom(process.env, PLUGIN.id)
 const pluginDir = fileURLToPath(new URL('..', import.meta.url))
 
 const events = new EventHub<ServerEvent>()

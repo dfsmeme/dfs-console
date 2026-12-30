@@ -7,6 +7,7 @@ import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, generateToken } from '@dfs/plugin-server/auth'
+import { cacheDirFrom, dataDirFrom, hostUrlFrom } from '@dfs/plugin-server/config'
 import { migrateOnly } from '@dfs/plugin-server/database'
 import { serveDevPages } from '@dfs/plugin-server/dev-pages'
 import { EventSockets } from '@dfs/plugin-server/event-socket'
@@ -20,7 +21,6 @@ import type { ServerEvent } from '../shared/api.ts'
 import { PLUGIN_API_VERSION } from '../shared/api.ts'
 import { createApp } from './app.ts'
 import { Blobs } from './blobs.ts'
-import { cacheDirFrom, dataDirFrom, hostUrlFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
 import { Drafts } from './drafts.ts'
@@ -64,8 +64,8 @@ const auth: AuthConfig = pluginToken
   : { plugin: PLUGIN, mode: 'standalone', token: generateToken(), port }
 
 const pluginDir = fileURLToPath(new URL('..', import.meta.url))
-const dataDir = dataDirFrom(process.env)
-const cacheDir = cacheDirFrom(process.env)
+const dataDir = dataDirFrom(process.env, PLUGIN.id)
+const cacheDir = cacheDirFrom(process.env, PLUGIN.id)
 const viteCacheDir = path.join(cacheDir, 'vite')
 
 const events = new EventHub<ServerEvent>()

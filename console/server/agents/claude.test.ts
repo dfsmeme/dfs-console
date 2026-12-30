@@ -2,9 +2,8 @@ import { chmodSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CanUseTool, Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ApprovalRequest, ThreadItem } from '../../shared/api.ts'
 import { CLAUDE_SUBSCRIPTION } from '../../shared/edition.ts'
-import { tempDir, until, writeText } from '../testing.ts'
+import { recordingSink, tempDir, until, writeText } from '../testing.ts'
 import {
   CLAUDE_MCP_TOOL_TIMEOUT_MS,
   CLAUDE_REOPEN_NOTICE,
@@ -23,7 +22,7 @@ import {
 } from './claude.ts'
 import { canonicalClaudeModel, claudeModelOption } from './claude-models.ts'
 import { buildSessionConfig, type ClaudeAuth, type ClaudeConfig, defaultSessionConfig } from './session-config.ts'
-import type { AgentSink, ApprovalAnswer, SessionContext, TurnOutcome } from './types.ts'
+import type { AgentSink, SessionContext } from './types.ts'
 
 const fixture = JSON.parse(
   readFileSync(new URL('../test-fixtures/agents/claude-turn.json', import.meta.url), 'utf8'),
@@ -112,26 +111,6 @@ function fakeRunQuery(models: Record<string, unknown>[] = PROBED_MODELS, account
     return query as unknown as Query
   }
   return { queries, runQuery }
-}
-
-function recordingSink(
-  answer: (request: ApprovalRequest) => ApprovalAnswer = () => ({ decision: 'accept', feedback: null }),
-) {
-  const items = new Map<string, ThreadItem>()
-  const approvals: ApprovalRequest[] = []
-  const outcomes: TurnOutcome[] = []
-  const sessions: string[] = []
-  const sink: AgentSink = {
-    item: (itemId, item) => items.set(itemId, item),
-    approval: async (_itemId, request) => {
-      approvals.push(request)
-      return answer(request)
-    },
-    image: () => null,
-    providerSession: (id) => sessions.push(id),
-    turnEnded: (outcome) => outcomes.push(outcome),
-  }
-  return { sink, items, approvals, outcomes, sessions }
 }
 
 let bin: ReturnType<typeof tempDir>
@@ -328,7 +307,9 @@ describe('Claude 会话', () => {
       { command: 'rm -rf out', description: '删掉输出' },
       { signal: new AbortController().signal, toolUseID: 'toolu_1', requestId: 'r1' },
     )
-    expect(recorded.approvals).toEqual([{ kind: 'command', command: 'rm -rf out', cwd: null, reason: '删掉输出' }])
+    expect(recorded.approvals.map(({ request }) => request)).toEqual([
+      { kind: 'command', command: 'rm -rf out', cwd: null, reason: '删掉输出' },
+    ])
     expect(result).toEqual({
       behavior: 'deny',
       message: 'The user declined this tool call and said:\n先备份再删',

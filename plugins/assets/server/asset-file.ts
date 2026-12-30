@@ -4,6 +4,7 @@ import { access, chmod, copyFile, mkdir, rename, rm, stat } from 'node:fs/promis
 import path from 'node:path'
 import { ASSET_FILE_TOOL, assetThreadFilesDir, copyOf } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { errorResult } from '@dfs/plugin-server/mcp'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { assetFileText } from './agent-text/asset-file.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
@@ -34,10 +35,6 @@ export function assetFileTool(): Tool {
       openWorldHint: false,
     },
   }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
 }
 
 const NAME_BYTES = 200

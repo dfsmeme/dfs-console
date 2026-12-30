@@ -156,9 +156,6 @@ export function useBuildUpdate() {
       void onStale()
       return
     }
-    if (event.build !== null && isNewBuild(pageBuildOf(document), event.build)) {
-      if (import.meta.env.MODE === 'dfs-development') void onStale()
-      else showNewer(event.build)
-    }
+    if (event.build !== null && isNewBuild(pageBuildOf(document), event.build)) showNewer(event.build)
   })
 }

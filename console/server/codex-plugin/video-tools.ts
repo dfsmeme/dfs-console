@@ -8,6 +8,7 @@ import catalog from './catalog.json' with { type: 'json' }
 import type { ToolContext, ToolModule } from './tool-module.ts'
 import type { CodexProject } from './tools.ts'
 
+export const GET_GUIDE = 'get_guide'
 export const LIST_PROJECTS = 'list_projects'
 export const USE_PROJECT = 'use_project'
 export const RELEASE_PROJECT = 'release_project'
@@ -46,6 +47,17 @@ function ownTools(): Tool[] {
     annotations: { title, ...annotations },
   })
   return [
+    tool(
+      GET_GUIDE,
+      copy.titles.getGuide,
+      copy.getGuide,
+      {
+        topic: { type: 'string', description: copy.guideTopic },
+        project: { type: 'string', description: copy.guideProject },
+      },
+      [],
+      READ,
+    ),
     tool(LIST_PROJECTS, copy.titles.listProjects, copy.listProjects, {}, [], READ),
     tool(
       USE_PROJECT,
@@ -81,7 +93,6 @@ function pluginTools(): Tool[] {
   const descriptions: Record<string, string> = {
     find_assets: copy.findAssets,
     get_topic: copy.getTopic,
-    edit_layers: copy.editLayers,
   }
   return Object.entries(CODEX_TOOLS).map(([name, { writes, undo }]) => {
     const found = listed[name]
@@ -110,6 +121,7 @@ function pluginTools(): Tool[] {
 }
 
 const Named = z.object({ project: z.string().min(1) })
+const Guide = z.object({ topic: z.string().min(1).optional(), project: z.string().min(1).nullish() })
 const Wanted = z.object({
   project: z.string().optional(),
   access: z.enum(ACCESS_SCOPES),
@@ -118,25 +130,27 @@ const Wanted = z.object({
 
 const LATER_EDITS = ['keep', 'overwrite'] as const
 
-function described(project: CodexProject) {
+function described(project: CodexProject, current: string | null) {
   const copy = say()
   const access = project.access ? copy.accessLine(project.access.scope, project.access.library) : copy.accessNone
-  return `- ${project.name} | ${project.id} | ${access}`
+  return `- ${project.name} | ${project.id} | ${access}${project.id === current ? ` | ${copy.currentMark}` : ''}`
 }
 
 async function askForProject(args: Record<string, unknown>, { caller, backend, ask }: ToolContext) {
   const copy = say()
   const wanted = Wanted.parse(args)
   if (!caller.thread) throw new Error(copy.noThread)
-  const projects = await backend.projects(caller)
+  const { projects, bound } = await backend.projects(caller)
   if (!projects.length) throw new Error(copy.none)
   const chosen = wanted.project ? projects.find(({ id }) => id === wanted.project) : undefined
   if (wanted.project && !chosen) throw new Error(copy.noProject(wanted.project))
   const access = { scope: wanted.access, library: wanted.library }
   const current = chosen?.access
-  if (chosen && current && enough(current, access))
+  const settled = access.scope === 'read' || chosen?.id === bound.project
+  if (chosen && current && settled && enough(current, access))
     return text(copy.granted(chosen.name, chosen.id, current.scope, current.library))
-  const agreed = await askAccess(ask, projects, chosen, access)
+  const other = projects.find(({ id }) => id === bound.project && id !== chosen?.id)
+  const agreed = await askAccess(ask, projects, chosen, access, other?.name)
   if (typeof agreed === 'string') throw new Error(agreed === 'declined' ? copy.declined : copy.cannotAsk)
   const { project } = agreed
   await backend.grant(caller, project.id, agreed.access)
@@ -175,12 +189,17 @@ async function runTool(name: string, args: Record<string, unknown>, context: Too
   if (name === USE_PROJECT) return askForProject(args, context)
   if (name === UNDO_CHANGE) return undoChange(args, context)
   if (name === LIST_PROJECTS) {
-    const projects = await backend.projects(caller)
-    return text(projects.length ? projects.map(described).join('\n') : say().none)
+    const { projects, bound } = await backend.projects(caller)
+    return text(projects.length ? projects.map((project) => described(project, bound.project)).join('\n') : say().none)
+  }
+  if (name === GET_GUIDE) {
+    const { topic, project } = Guide.parse(args)
+    return text(await backend.guide(caller, topic, project ?? null))
   }
   const { project } = Named.parse(args)
   if (name === RELEASE_PROJECT) {
-    const found = (await backend.revoke(caller, project)).find(({ id }) => id === project)
+    const { projects } = await backend.revoke(caller, project)
+    const found = projects.find(({ id }) => id === project)
     return text(say().released(found?.name ?? project))
   }
   if (name === LIST_CHANGES) {
@@ -198,7 +217,7 @@ async function runTool(name: string, args: Record<string, unknown>, context: Too
   })
 }
 
-const OWN = new Set([LIST_PROJECTS, USE_PROJECT, RELEASE_PROJECT, LIST_CHANGES, UNDO_CHANGE])
+const OWN = new Set([GET_GUIDE, LIST_PROJECTS, USE_PROJECT, RELEASE_PROJECT, LIST_CHANGES, UNDO_CHANGE])
 
 export const videoTools: ToolModule = {
   tools: () => [...ownTools(), ...pluginTools()],

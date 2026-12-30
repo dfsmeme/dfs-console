@@ -40,16 +40,18 @@ export function RendersPane() {
   }
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col gap-3 p-4">
+    <div className="flex min-h-full w-full max-w-[75rem] flex-col gap-3 p-4">
       <Stale error={error} reload={reload} />
       {active ? (
         <section className="flex flex-col gap-2 rounded-xl border bg-card p-3" data-testid="rendering">
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate font-medium text-sm">{copy.active(active.round)}</span>
-            <span className="text-muted-foreground text-sm tabular-nums">
-              {active.percent === null ? '' : `${Math.round(active.percent)}%`}
-              {active.etaMs ? ` · ${copy.left(timeText(active.etaMs / 1000))}` : ''}
-            </span>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-medium text-sm">{copy.active(active.round)}</span>
+              <span className="text-muted-foreground text-sm tabular-nums">
+                {active.percent === null ? '' : `${Math.round(active.percent)}%`}
+                {active.etaMs ? ` · ${copy.left(timeText(active.etaMs / 1000))}` : ''}
+              </span>
+            </div>
             <Button
               size="sm"
               variant="outline"
@@ -113,24 +115,16 @@ function RenderRow({ record, open, onOpen }: { record: PanelRender; open: boolea
         ? copy.failed
         : copy.canceled
   return (
-    <li className="flex flex-col gap-2 rounded-xl border bg-card p-2" data-testid="render" data-render={record.id}>
+    <li className="flex flex-col gap-2 border-t py-3" data-testid="render" data-render={record.id}>
       <div className="flex items-center gap-3">
         {record.playable ? (
-          <Picture
-            client={client}
-            project={project.id}
-            source="render"
-            id={record.id}
-            className="h-11 w-18 shrink-0 rounded-md"
-          />
-        ) : (
-          <span className="h-11 w-18 shrink-0 rounded-md bg-muted" aria-hidden />
-        )}
+          <Picture client={client} project={project.id} id={record.id} className="h-11 w-18 shrink-0 rounded-md" />
+        ) : null}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium text-sm">{record.name || copy.round(record.round)}</span>
-          <span className="truncate text-muted-foreground text-sm">
+          <span className="text-muted-foreground text-sm">
             {[
-              copy.round(record.round),
+              record.name ? copy.round(record.round) : null,
               result,
               record.duration ? timeText(record.duration) : null,
               record.width && record.height ? `${record.width}×${record.height}` : null,
@@ -147,10 +141,8 @@ function RenderRow({ record, open, onOpen }: { record: PanelRender; open: boolea
         ) : null}
         <QuoteButton item={{ kind: 'render', id: record.id, name: record.name || copy.round(record.round) }} />
       </div>
-      {record.failure ? (
-        <p className="px-1 text-destructive-foreground text-sm wrap-break-word">{record.failure}</p>
-      ) : null}
-      {open ? <Player client={client} project={project.id} source="render" id={record.id} /> : null}
+      {record.failure ? <p className="text-destructive-foreground text-sm wrap-break-word">{record.failure}</p> : null}
+      {open ? <Player client={client} project={project.id} id={record.id} /> : null}
     </li>
   )
 }

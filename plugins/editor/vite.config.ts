@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { normalizePath, type UserConfig } from 'vite'
+import { serviceWorkerFile } from './scripts/service-worker.ts'
 import { withoutRemotion } from './scripts/without-remotion.ts'
 import { RELEASE_FLAG, RELEASE_MODE } from './shared/edition.ts'
 import { sourceLocationsForProjectCode } from './web/src/pick/source-plugin.ts'
@@ -21,6 +22,7 @@ export default ({ mode, entryFile }: { mode: string; entryFile?: string }): User
   publicDir: false,
   plugins: [
     ...(mode === RELEASE_MODE ? [withoutRemotion()] : []),
+    ...(mode === 'remotion' ? [serviceWorkerFile(editorDir)] : []),
     sourceLocationsForProjectCode(editorDir, sourceRuntime),
     reactForPreview(entryFile),
     tailwindcss(),

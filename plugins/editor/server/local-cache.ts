@@ -1,8 +1,5 @@
 import { createHash } from 'node:crypto'
-import { stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import path from 'node:path'
-import { build, type Rollup } from 'vite'
 import {
   LOCAL_CACHE_CHECK_LIMIT,
   type LocalCacheCheckRequest,
@@ -15,89 +12,33 @@ const PROBE_CONCURRENCY = 8
 const PROBE_TIMEOUT_MS = 10_000
 const MAX_PATH_LENGTH = 2048
 
-interface BuiltScript {
-  code: string
-  etag: string
-  inputs: Map<string, number>
-}
-
-async function mtimeOf(file: string) {
-  return (await stat(file).catch(() => null))?.mtimeMs ?? -1
-}
-
-export async function bundleServiceWorker(entry: string, root: string): Promise<BuiltScript> {
-  const output = await build({
-    configFile: false,
-    root,
-    logLevel: 'silent',
-    publicDir: false,
-    build: {
-      write: false,
-      minify: true,
-      target: 'es2022',
-      copyPublicDir: false,
-      rollupOptions: { input: entry, output: { format: 'iife', entryFileNames: 'sw.js' } },
-    },
-  })
-  const results = (Array.isArray(output) ? output : [output]) as Rollup.RollupOutput[]
-  const chunk = results.flatMap((result) => result.output).find((item) => item.type === 'chunk')
-  if (chunk?.type !== 'chunk') throw new Error("Service Worker wasn't built")
-  const sources = chunk.moduleIds.filter(
-    (id) => path.isAbsolute(id) && !id.includes(`${path.sep}node_modules${path.sep}`),
-  )
-  const inputs = new Map<string, number>()
-  for (const file of sources) inputs.set(file, await mtimeOf(file))
-  const etag = `"${createHash('sha256').update(chunk.code).digest('base64url').slice(0, 22)}"`
-  return { code: chunk.code, etag, inputs }
-}
-
-export class ServiceWorkerScript {
-  private built: Promise<BuiltScript> | null = null
-  private readonly entry: string
-  private readonly root: string
-
-  constructor(entry: string, root: string) {
-    this.entry = entry
-    this.root = root
+export async function serveServiceWorker(
+  req: IncomingMessage,
+  res: ServerResponse,
+  scope: string,
+  read: () => Promise<string | null>,
+) {
+  const refuse = (status: number, text: string) => {
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' })
+    res.end(text)
   }
-
-  async script() {
-    if (this.built) {
-      const current = await this.built.catch(() => null)
-      if (current && (await this.unchanged(current))) return current
-    }
-    this.built = bundleServiceWorker(this.entry, this.root)
-    return this.built
+  if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405, 'method not allowed')
+  const code = await read()
+  if (code === null) return refuse(404, 'not found')
+  const etag = `"${createHash('sha256').update(code).digest('base64url').slice(0, 22)}"`
+  const headers = {
+    'Content-Type': 'text/javascript; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'Service-Worker-Allowed': scope,
+    ETag: etag,
   }
-
-  async serve(req: IncomingMessage, res: ServerResponse, scope: string) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
-      res.end('method not allowed')
-      return
-    }
-    const script = await this.script()
-    const headers = {
-      'Content-Type': 'text/javascript; charset=utf-8',
-      'Cache-Control': 'no-cache',
-      'Service-Worker-Allowed': scope,
-      ETag: script.etag,
-    }
-    if (req.headers['if-none-match'] === script.etag) {
-      res.writeHead(304, headers)
-      res.end()
-      return
-    }
-    res.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(script.code) })
-    res.end(req.method === 'HEAD' ? undefined : script.code)
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers)
+    res.end()
+    return
   }
-
-  private async unchanged(script: BuiltScript) {
-    for (const [file, mtime] of script.inputs) {
-      if ((await mtimeOf(file)) !== mtime) return false
-    }
-    return true
-  }
+  res.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(code) })
+  res.end(req.method === 'HEAD' ? undefined : code)
 }
 
 export type StaticProbe = (path: string) => Promise<string | null>

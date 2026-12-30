@@ -11,6 +11,7 @@ import {
   UPLOAD_LEASE_MS,
   UPLOAD_SPEED_WINDOW_MS,
 } from '@dfs/contracts/uploads'
+import { transaction } from '@dfs/plugin-server/database'
 import type {
   CreateUploadBatchBody,
   CreateUploadBatchResponse,
@@ -28,7 +29,6 @@ import { offlineCopy } from '../shared/copy/offline.ts'
 import { storageCopy } from './copy/storage.ts'
 import { uploadsCopy } from './copy/uploads.ts'
 import type { Database } from './db.ts'
-import { transaction } from './db.ts'
 import { randomId, sha256File, sha256Text } from './hash.ts'
 import type { Ingest } from './ingest.ts'
 import type { AssetRecord } from './library.ts'

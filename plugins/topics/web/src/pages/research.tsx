@@ -7,7 +7,7 @@ import { EmptyContent } from '@dfs/ui/components/ui/empty'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { keepFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
-import { BookOpen, ImagePlus, Lightbulb, X } from 'lucide-react'
+import { BookOpen, ChevronRight, ImagePlus, Lightbulb, X } from 'lucide-react'
 import { useState } from 'react'
 import { MATERIAL_TEXT_LIMIT, SUPPLEMENT_ASSETS_LIMIT, type TopicView } from '../../../shared/api'
 import { commonCopy } from '../copy/common'
@@ -53,6 +53,7 @@ function Supplement({ topic, onAdded }: { topic: TopicView; onAdded: () => void 
         placeholder={copy.supplementHint}
         aria-label={copy.supplement}
         onChange={(event) => set({ text: event.target.value, assets })}
+        className="[&_textarea]:max-h-44"
         data-testid="supplement-text"
       />
       {assets.length ? (
@@ -73,7 +74,7 @@ function Supplement({ topic, onAdded }: { topic: TopicView; onAdded: () => void 
           ))}
         </ul>
       ) : null}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <RefPicker
           title={copy.pickAsset}
           disabled={assets.length >= SUPPLEMENT_ASSETS_LIMIT}
@@ -113,10 +114,10 @@ function Materials({ topic, onChanged }: { topic: TopicView; onChanged: () => vo
         if (!materials.length) return null
         return (
           <section key={group} className="flex flex-col gap-2" data-testid={`materials-${group}`}>
-            <h2 className="font-semibold text-sm">
+            <h2 className="flex items-center gap-2 font-semibold text-base">
               {copy.groups[group]} <span className="font-normal text-muted-foreground">{materials.length}</span>
             </h2>
-            <ul className="grid grid-cols-1 gap-3 @min-[720px]:grid-cols-2">
+            <ul className="grid grid-cols-1 gap-3 @min-[720px]:grid-cols-2 [&>li:only-child]:col-span-full">
               {materials.map((material) => (
                 <MaterialCard key={material.id} project={topic.projectId} material={material} onChanged={onChanged} />
               ))}
@@ -167,19 +168,25 @@ export function ResearchPage({ view, project }: { view: View; project: string })
         </EmptyArea>
       ) : (
         <main ref={keepFocus} tabIndex={-1} className="@container min-h-0 flex-1 overflow-y-auto">
-          <div className="grid grid-cols-1 gap-4 p-4 @min-[960px]:grid-cols-[minmax(17rem,20rem)_1fr]">
+          <div className="grid grid-cols-1 items-start gap-6 p-4 [overflow-wrap:anywhere] @min-[960px]:grid-cols-[minmax(17rem,20rem)_minmax(0,1fr)]">
             <div className="flex flex-col gap-4">
-              <section className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
-                <p className="text-muted-foreground text-xs">{copy.outline(selected.number)}</p>
+              <section className="flex flex-col gap-2 border-b pb-4 text-sm">
+                <p className="font-medium text-success-foreground text-sm">{copy.outline(selected.number)}</p>
                 <h2 className="font-semibold">{selected.outline.title}</h2>
-                <ol className="flex list-decimal flex-col gap-1.5 ps-5">
-                  {selected.outline.sections.map((section) => (
-                    <li key={section.point}>
-                      <p>{section.point}</p>
-                      <p className="text-muted-foreground">{section.evidence}</p>
-                    </li>
-                  ))}
-                </ol>
+                <details className="group">
+                  <summary className="flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground">
+                    <ChevronRight className="size-4 group-open:rotate-90" />
+                    {copy.evidence}
+                  </summary>
+                  <ol className="mt-3 flex list-decimal flex-col gap-3 ps-5">
+                    {selected.outline.sections.map((section) => (
+                      <li key={section.point}>
+                        <p>{section.point}</p>
+                        <p className="mt-1 border-s-2 ps-2 text-muted-foreground">{section.evidence}</p>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
               </section>
               <Supplement key={topic.projectId} topic={topic} onAdded={reload} />
             </div>

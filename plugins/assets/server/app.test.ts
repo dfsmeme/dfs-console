@@ -357,6 +357,11 @@ describe('和项目打交道', () => {
     const here = await card(`?project=${PROJECT}&lang=zh`)
     expect(here).toMatchObject({ title: '素材 · r01.mov', handoff: `asset-${id}` })
     expect(here.text).toContain('resources/rec/r01.mov')
+    const paths = async (query: string, headers = {}) =>
+      ((await (await app.request(`/api/assets/${id}/card${query}`, { headers })).json()) as AssetCardResponse).paths
+    expect(await paths(`?project=${PROJECT}`)).toEqual(['resources/rec/r01.mov'])
+    expect(await paths(`?project=${PROJECT}`, { [PLUGIN_DEVICE_HEADER]: 'dev_1' })).toBeUndefined()
+    expect(await paths('?project=remote~peer_a~x')).toBeUndefined()
     expect((await card('?lang=en')).text).toContain('not added to this project yet')
     expect(
       ((await (await app.request('/api/assets/ast_01ARYZ6S41TSV4RRFFQ69G5FAV/card')).json()) as AssetCardResponse).card,

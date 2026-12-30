@@ -12,16 +12,8 @@ import type {
 } from '../shared/project-files.ts'
 import { hostPathOf, readableSegments, readTarget } from './file-listing.ts'
 import { isInside } from './projects.ts'
-import {
-  addProject,
-  makeVideoRepo,
-  openEventClient,
-  pairCookie,
-  startTestConsole,
-  type TestConsole,
-  tempDir,
-  writeText,
-} from './testing.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
+import { addProject, makeVideoRepo, openEventClient, pairCookie, tempDir, writeText } from './testing.ts'
 
 let c: TestConsole
 let scratch: ReturnType<typeof tempDir>

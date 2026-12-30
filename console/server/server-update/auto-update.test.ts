@@ -41,7 +41,6 @@ function layout(): ServerLayout {
     lockFile: join(stateDir, 'update.lock'),
     logFile: join(stateDir, 'update.log'),
     checkFile: join(stateDir, 'update-check.json'),
-    trialCheckFile: join(stateDir, 'trial-check.json'),
     downloads: join(stateDir, 'updates'),
   }
 }

@@ -29,6 +29,9 @@ desktop/resources/icon.svg
 desktop/resources/tray.png
 desktop/resources/tray.svg
 desktop/resources/tray@2x.png
+desktop/resources/trayTemplate.png
+desktop/resources/trayTemplate.svg
+desktop/resources/trayTemplate@2x.png
 plugins/styles/bench/placeholder.svg
 docs/images/*.png
 

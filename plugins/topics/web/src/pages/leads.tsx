@@ -9,7 +9,7 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { EmptyContent } from '@dfs/ui/components/ui/empty'
 import { focusStop, keepFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
-import { Check, ExternalLink, Lightbulb, RefreshCw, Rss } from 'lucide-react'
+import { Check, ChevronRight, ExternalLink, Lightbulb, RefreshCw, Rss } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Lead, LeadsResponse } from '../../../shared/api'
 import { commonCopy } from '../copy/common'
@@ -32,7 +32,7 @@ function showOf(lead: Lead): Show {
 function ConfirmDialog({ lead, onClose }: { lead: Lead | null; onClose: () => void }) {
   const copy = useCopy(leadsCopy)
   const common = useCopy(commonCopy)
-  const { data, error } = useTopics()
+  const { data, error, reload } = useTopics()
   const { busy, run } = useAction()
   const [project, setProject] = useState<string | null>(null)
   const confirm = async () => {
@@ -66,9 +66,13 @@ function ConfirmDialog({ lead, onClose }: { lead: Lead | null; onClose: () => vo
         </>
       }
     >
-      <p className="font-medium text-sm">{lead?.title}</p>
+      <p className="font-medium text-sm [overflow-wrap:anywhere]">{lead?.title}</p>
       {error || data?.projectsError ? (
-        <Notice tone="error" title={common.loadFailed} detail={error ?? data?.projectsError} />
+        <Notice tone="error" title={common.loadFailed} detail={error ?? data?.projectsError}>
+          <Button variant="outline" size="sm" onClick={reload}>
+            {common.retry}
+          </Button>
+        </Notice>
       ) : null}
       <ProjectChoice projects={data?.projects ?? []} value={project} onChange={setProject} />
     </BoardDialog>
@@ -89,21 +93,44 @@ function LeadCard({ lead, onConfirm, onChanged }: { lead: Lead; onConfirm: () =>
   return (
     <li
       {...focusStop}
-      className="flex flex-col gap-2 rounded-xl border bg-card p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 pt-3 pb-2 [overflow-wrap:anywhere] outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-testid="lead"
       data-lead={lead.id}
     >
       <div className="flex flex-col gap-0.5">
-        <h3 className="font-semibold text-sm leading-5">{lead.title}</h3>
-        <p className="text-muted-foreground text-xs">
-          {[first?.name, more > 0 ? copy.moreSources(more) : null, dateTime(lead.publishedAt ?? lead.foundAt)]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
+        <h3 className="font-semibold text-base leading-6">{lead.title}</h3>
+        <div className="flex flex-wrap items-start gap-x-2 text-muted-foreground text-xs">
+          <time>{dateTime(lead.publishedAt ?? lead.foundAt)}</time>
+          {more > 0 ? (
+            <details className="group min-w-0">
+              <summary className="flex cursor-pointer items-center gap-1 hover:text-foreground">
+                {first?.name} · {copy.moreSources(more)}
+                <ChevronRight className="size-3 shrink-0 group-open:rotate-90" />
+              </summary>
+              <ul className="mt-1 flex flex-col gap-1 text-sm">
+                {lead.sources.map((source) => (
+                  <li key={source.id + source.url}>
+                    <a
+                      className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground"
+                      href={source.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {source.name}
+                      <ExternalLink className="size-3 shrink-0" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            <span>{first?.name}</span>
+          )}
+        </div>
       </div>
       {lead.summary ? <p className="line-clamp-2 text-muted-foreground text-sm">{lead.summary}</p> : null}
       {lead.reason || lead.angle ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
           {lead.reason ? (
             <>
               <dt className="text-muted-foreground">
@@ -120,7 +147,7 @@ function LeadCard({ lead, onConfirm, onChanged }: { lead: Lead; onConfirm: () =>
           ) : null}
         </dl>
       ) : null}
-      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 py-1">
         {lead.state === 'confirmed' && lead.projectId ? (
           <Button
             size="sm"
@@ -142,7 +169,7 @@ function LeadCard({ lead, onConfirm, onChanged }: { lead: Lead; onConfirm: () =>
             </Button>
             <BusyButton
               size="sm"
-              variant="outline"
+              variant="ghost"
               loading={busy === 'skip'}
               onClick={() => skip(true)}
               data-testid="skip-lead"
@@ -276,7 +303,7 @@ export function LeadsPage({ view }: { view: View }) {
               <SegmentedChoice<Show>
                 value={show}
                 label={copy.show}
-                className="max-w-full overflow-x-auto"
+                className="max-w-full flex-wrap justify-start"
                 options={SHOWS.map((each) => ({
                   value: each,
                   label: `${copy.shows[each]} ${counts(each)}`,
@@ -318,7 +345,9 @@ export function LeadsPage({ view }: { view: View }) {
                 ))}
               </ul>
             ) : (
-              <p className="text-muted-foreground text-sm">{data.leads.length ? copy.noneInShow : copy.noneText}</p>
+              <EmptyArea>
+                <EmptyIntro icon={<Lightbulb />} title={data.leads.length ? copy.noneInShow : copy.noneText} />
+              </EmptyArea>
             )}
           </div>
         </main>

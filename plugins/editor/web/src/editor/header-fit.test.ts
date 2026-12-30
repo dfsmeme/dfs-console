@@ -114,14 +114,7 @@ describe('actionLayout', () => {
 })
 
 describe('rowWidth', () => {
-  it('adds the pieces with a 6px gap, the left group and the buttons each counted once', () => {
-    const [full] = headerSteps({ title: false, composition: true, status: true, hints: false, actions: 5 })
-    const left = 192 + HEADER_GAP + 65
-    const right = 80 + 66 + 66 + 66 + 64 + HEADER_GAP * 4
-    expect(rowWidth(full as HeaderStep, desktop, RANKS)).toBe(left + HEADER_GAP + right)
-  })
-
-  it('counts the title, a hint at most 72px wide until it turns into an icon or moves into the menu, the menu button and the theme toggle', () => {
+  it('adds the pieces with a 6px gap: the title, a hint at most 72px wide until it turns into an icon or moves into the menu, the menu button and the theme toggle', () => {
     const widths: HeaderWidths = {
       ...desktop,
       title: 150,

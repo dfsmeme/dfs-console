@@ -35,9 +35,12 @@ const noBackend: CodexBackend = {
   projects: refuse,
   grant: refuse,
   revoke: refuse,
+  bind: refuse,
+  create: refuse,
   tool: refuse,
   changes: refuse,
   undo: refuse,
+  guide: refuse,
 }
 
 async function connect(read: () => Workbench, extra: Partial<WorkbenchLink> = {}, answer?: () => ElicitResult) {
@@ -97,6 +100,8 @@ describe('Codex 侧栏的工作台入口', () => {
     expect(opened.text).toContain('AI 工具实测 (prj_1)')
     expect(JSON.stringify(opened)).not.toContain('SECRET')
     expect((await call(client, OPEN_TOOL, { project: 'prj_1' })).structuredContent).toMatchObject({ path: '/p/prj_1' })
+    expect((await call(client, OPEN_TOOL, { view: 'styles' })).structuredContent).toMatchObject({ path: '/g/styles' })
+    expect((await call(client, OPEN_TOOL, { view: 'shotlist' })).structuredContent).toMatchObject({ path: '/' })
     expect((await call(client, OPEN_TOOL, { project: 'prj_2' })).isError).toBe(true)
   })
 
@@ -217,8 +222,11 @@ describe('Codex 侧栏的工作台入口', () => {
       mkdirSync(join(controlSocketPath(data.dir), '..'), { recursive: true })
       await running.start()
       expect(await link.read()).toMatchObject({ state: 'ready' })
+      state.embedOrigin = 'https://desk.example.ts.net:9012'
+      expect(resourceUri(state.embedOrigin)).not.toBe(resourceUri(ready.embedOrigin))
+      expect(await link.read()).toMatchObject({ embedOrigin: state.embedOrigin })
       running.close()
-      expect(await link.read()).toEqual({ state: 'stopped', embedOrigin: ready.embedOrigin })
+      expect(await link.read()).toEqual({ state: 'stopped', embedOrigin: state.embedOrigin })
       mkdirSync(join(controlSocketPath(data.dir), '..'), { recursive: true })
       const socket = new ControlSocket({ dataDir: data.dir, handlers: { pair: () => ({ text: '' }) } })
       await socket.start()

@@ -1,4 +1,5 @@
 import { createServer, type RequestListener } from 'node:http'
+import path from 'node:path'
 import { parseArgs } from 'node:util'
 import {
   copyOf,
@@ -18,7 +19,11 @@ import { isUnder, normalizeBase, stripBase } from './routing.ts'
 
 export function startDeleteOnly(
   plugin: PluginIdentity,
-  open: (dataDir: string, projectId: string) => { handleApi: RequestListener; close: () => void },
+  open: (
+    dataDir: string,
+    projectId: string,
+    repoDir: string | null,
+  ) => { handleApi: RequestListener; close?: () => void } | null,
 ) {
   setAmbientLanguage(envLanguage(process.env))
   const name = copyOf(plugin.name)
@@ -32,12 +37,15 @@ export function startDeleteOnly(
   const token = process.env[PLUGIN_TOKEN_ENV]
   delete process.env[PLUGIN_TOKEN_ENV]
   const projectId = base === null ? null : (parsePluginBase(base)?.projectId ?? null)
-  if (!token || base === null || !projectId || !Number.isInteger(port) || port <= 0 || port > 65535) {
+  const refuse = () => {
     console.error(copyOf(deleteOnlyCopy).onlyHosted(name))
     process.exit(2)
   }
+  if (!token || base === null || !projectId || !Number.isInteger(port) || port <= 0 || port > 65535) return refuse()
 
-  const { handleApi, close } = open(dataDirFrom(process.env, plugin.id), projectId)
+  const opened = open(dataDirFrom(process.env, plugin.id), projectId, values.repo ? path.resolve(values.repo) : null)
+  if (!opened) return refuse()
+  const { handleApi, close } = opened
 
   const server = createServer((req, res) => {
     const decision = checkRequest(gateRequestOf(req), { plugin, mode: 'hosted', token })
@@ -55,19 +63,21 @@ export function startDeleteOnly(
 
   function shutdown() {
     server.close()
-    close()
+    close?.()
     process.exit(0)
   }
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
 }
 
-export function projectDeleteRoute(run: (request: ProjectDeleteRequest) => ProjectDeleteReport) {
+export function projectDeleteRoute(
+  run: (request: ProjectDeleteRequest) => ProjectDeleteReport | Promise<ProjectDeleteReport>,
+) {
   return async ({ req }: { req: { raw: Request } }) => {
     if (!req.raw.headers.get(PROJECT_DELETE_HEADER))
       return Response.json({ error: projectDeleteOnly() }, { status: 403 })
     const parsed = ProjectDeleteRequest.safeParse(await req.raw.json().catch(() => null))
     if (!parsed.success) return Response.json({ error: copyOf(deleteOnlyCopy).needAction }, { status: 400 })
-    return Response.json(run(parsed.data), { headers: { 'Cache-Control': 'no-store' } })
+    return Response.json(await run(parsed.data), { headers: { 'Cache-Control': 'no-store' } })
   }
 }

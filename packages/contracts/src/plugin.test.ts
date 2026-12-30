@@ -32,74 +32,137 @@ const editor = {
   view: '',
 }
 
+const globalCommand = ['tsx', 'server/main.ts', '--port', '{port}', '--base', '{base}']
+const global = { ...editor, scope: 'global', command: globalCommand }
+const accepts = (patch: object) => PluginManifest.safeParse({ ...editor, ...patch }).success
+const problemOf = (patch: object) => {
+  const parsed = parsePluginManifest({ ...editor, ...patch })
+  return parsed.ok ? null : parsed.problem
+}
+
+const part = { file: 'agent/flow.md', title: '做片子的流程', summary: '常见的步骤' }
+const guide = (patch: object) => ({ agentGuide: [{ ...part, ...patch }] })
+const stage = { id: 'rough', name: '拆粗分镜', summary: '照文案拆成粗分镜', order: 10 }
+const stages = (patch: object) => ({ stages: [{ ...stage, ...patch }] })
+
+const fields: [title: string, accepted: object[], rejected: object[]][] = [
+  ['id', [], [{ id: 'Editor' }, { id: 'my_plugin' }]],
+  ['名字和作用范围', [], [{ name: '  ' }, { scope: 'team' }]],
+  [
+    '启动命令：项目插件三个占位符都要有，不认识的不收',
+    [{ command: ['node', '-e', 'setInterval(() => {}, 1000)', '{"a": 1}', '{repoDir}', '{port}', '{base}'] }],
+    [
+      { command: [] },
+      { command: ['tsx', '', '{repoDir}', '{port}', '{base}'] },
+      { command: ['tsx', 'main.ts', '{repoDir}', '{base}'] },
+      { command: ['tsx', 'main.ts', '{repoDir}', '{port}'] },
+      { command: ['tsx', 'main.ts', '{port}', '{base}'] },
+      { command: ['tsx', '{repoDir}', '{port}', '{base}', '{home}'] },
+    ],
+  ],
+  [
+    '健康检查和视图的路径',
+    [],
+    [
+      { health: '/api/health' },
+      { health: 'http://127.0.0.1/api/health' },
+      { health: '../api/health' },
+      { view: 'a/../../b' },
+      { view: 'a\\b' },
+    ],
+  ],
+  [
+    '给助手的工具（MCP）',
+    [{ mcp: 'mcp' }, { mcp: 'tools/mcp' }],
+    [{ mcp: '/mcp' }, { mcp: 'http://127.0.0.1:9/mcp' }, { mcp: '../mcp' }, { mcp: true }],
+  ],
+  [
+    '隔离框取文件的路径（sandbox）是插件前缀下的一段',
+    [{ sandbox: { path: 'sandbox/' } }],
+    ['', '/', 'sandbox', '/sandbox/', 'a/b/', '../', 'a?b/'].map((path) => ({ sandbox: { path } })),
+  ],
+  [
+    '撤销一轮里工具的改动（turnUndo）',
+    [{ mcp: 'mcp', turnUndo: 'api/turn-undo' }],
+    [{ mcp: 'mcp', turnUndo: '/api/turn-undo' }],
+  ],
+  ['入口', [{ sidebar: 'panel' }, { panel: false }], [{ sidebar: 'tab' }]],
+  [
+    '图标和一句说明',
+    [{ icon: 'clapperboard', description: '预览和改时间线' }],
+    [{ icon: 'Film' }, { icon: '../film' }, { description: ' ' }, { description: '字'.repeat(61) }],
+  ],
+  [
+    '流程和目录：几段 .md 文件，路径相对清单，带名字和一句话，能限定引擎；开场白（flow）不挂在步骤上',
+    [
+      { agentGuide: [part, { ...part, file: 'agent/animatic.md', engines: ['hyperframes'] }] },
+      guide({ flow: true }),
+      guide({ stage: 'edit' }),
+    ],
+    [
+      ...['/abs.md', '../up.md', 'a/../b.md', 'rules.txt'].map((file) => guide({ file })),
+      guide({ engines: [] }),
+      guide({ title: ' ' }),
+      guide({ title: '名'.repeat(AGENT_TITLE_LIMIT + 1) }),
+      guide({ summary: '句'.repeat(AGENT_SUMMARY_LIMIT + 1) }),
+      { agentGuide: [{ file: 'a.md' }] },
+      guide({ flow: false }),
+      guide({ stage: 'Edit' }),
+      guide({ flow: true, stage: 'edit' }),
+    ],
+  ],
+  ['skill 目录', [{ skills: 'skills' }], [{ skills: '../skills' }]],
+  [
+    '环节：ID 不重复，不用风格用法的 overview、look',
+    [
+      stages({}),
+      stages({ skill: 'storyboard-rough', engines: ['hyperframes'] }),
+      stages({ guide: '条数多时先做样板' }),
+      stages({ example: '把这篇文案拆成粗分镜' }),
+      stages({ example: '句'.repeat(STAGE_EXAMPLE_LIMIT) }),
+    ],
+    [
+      { stages: [stage, stage] },
+      ...['look', 'overview', 'Rough'].map((id) => stages({ id })),
+      stages({ order: 1.5 }),
+      stages({ summary: '' }),
+      stages({ skill: '拆粗分镜' }),
+      stages({ guide: ' ' }),
+      stages({ guide: '句'.repeat(81) }),
+      stages({ engines: [] }),
+      stages({ example: ' ' }),
+      stages({ example: '句'.repeat(STAGE_EXAMPLE_LIMIT + 1) }),
+    ],
+  ],
+]
+
 describe('PluginManifest', () => {
-  it('接受剪辑插件的清单', () => {
-    const parsed = PluginManifest.parse(editor)
-    expect(parsed.id).toBe('editor')
-    expect(parsed.command).toEqual(editor.command)
+  it('可选的字段不写时取默认值，其余当作没有；说明去掉两头的空格，以后才用的字段忽略', () => {
+    const { view: _, ...withoutView } = editor
+    const none = { agentGuide: [], stages: [], settings: [], windows: [], places: [] }
+    const defaults = { ...editor, ...none, apiVersion: 1, view: '', panel: true }
+    expect(PluginManifest.parse(withoutView)).toEqual(defaults)
+    expect(PluginManifest.parse({ ...editor, contributes: { views: 1 } })).toEqual(defaults)
+    expect(PluginManifest.parse({ ...editor, description: ' 预览 ' }).description).toBe('预览')
   })
 
-  it('流程和目录可选：几段 .md 文件，路径相对清单，带名字和一句话，能限定引擎；skill 目录可选', () => {
-    expect(PluginManifest.parse(editor).agentGuide).toEqual([])
-    expect(PluginManifest.parse(editor).skills).toBeUndefined()
-    const named = { title: '做片子的流程', summary: '常见的步骤' }
-    const parts = [
-      { file: 'agent/flow.md', ...named },
-      { file: 'agent/animatic.md', ...named, engines: ['hyperframes'] },
-    ]
-    const parsed = PluginManifest.parse({ ...editor, agentGuide: parts, skills: 'skills' })
-    expect(parsed.agentGuide).toEqual(parts)
-    expect(parsed.skills).toBe('skills')
-    const accepts = (part: Record<string, unknown>) =>
-      PluginManifest.safeParse({ ...editor, agentGuide: [{ file: 'a.md', ...named, ...part }] }).success
-    for (const file of ['/abs.md', '../up.md', 'a/../b.md', 'rules.txt']) expect(accepts({ file })).toBe(false)
-    expect(accepts({ engines: [] })).toBe(false)
-    expect(accepts({ title: ' ' })).toBe(false)
-    expect(accepts({ title: '名'.repeat(AGENT_TITLE_LIMIT + 1) })).toBe(false)
-    expect(accepts({ summary: '句'.repeat(AGENT_SUMMARY_LIMIT + 1) })).toBe(false)
-    expect(PluginManifest.safeParse({ ...editor, agentGuide: [{ file: 'a.md' }] }).success).toBe(false)
-    expect(PluginManifest.safeParse({ ...editor, skills: '../skills' }).success).toBe(false)
+  it.each(fields)('%s', (_, accepted, rejected) => {
+    for (const patch of accepted) expect(PluginManifest.parse({ ...editor, ...patch })).toMatchObject(patch)
+    for (const patch of rejected) expect(accepts(patch), JSON.stringify(patch)).toBe(false)
   })
 
-  it('流程和目录的一段能标成流程的开场白，或标所属的步骤；开场白不挂在步骤上', () => {
-    const named = { title: '做片子的流程', summary: '常见的步骤' }
-    const parse = (part: Record<string, unknown>) =>
-      PluginManifest.safeParse({ ...editor, agentGuide: [{ file: 'a.md', ...named, ...part }] })
-    expect(parse({ flow: true }).data?.agentGuide[0]?.flow).toBe(true)
-    expect(parse({ stage: 'edit' }).data?.agentGuide[0]?.stage).toBe('edit')
-    expect(parse({ flow: false }).success).toBe(false)
-    expect(parse({ stage: 'Edit' }).success).toBe(false)
-    expect(parse({ flow: true, stage: 'edit' }).success).toBe(false)
-  })
-
-  it('环节可选：ID、名字、一句话和先后，ID 不重复，不用风格用法的 overview、look', () => {
-    expect(PluginManifest.parse(editor).stages).toEqual([])
-    const stage = { id: 'rough', name: '拆粗分镜', summary: '照文案拆成粗分镜', order: 10 }
-    expect(PluginManifest.parse({ ...editor, stages: [stage] }).stages).toEqual([stage])
-    const accepts = (stages: unknown[]) => PluginManifest.safeParse({ ...editor, stages }).success
-    expect(accepts([stage, stage])).toBe(false)
-    expect(accepts([{ ...stage, id: 'look' }])).toBe(false)
-    expect(accepts([{ ...stage, id: 'overview' }])).toBe(false)
-    expect(accepts([{ ...stage, id: 'Rough' }])).toBe(false)
-    expect(accepts([{ ...stage, order: 1.5 }])).toBe(false)
-    expect(accepts([{ ...stage, summary: '' }])).toBe(false)
-    expect(accepts([{ ...stage, skill: 'storyboard-rough', engines: ['hyperframes'] }])).toBe(true)
-    expect(accepts([{ ...stage, skill: '拆粗分镜' }])).toBe(false)
-    expect(accepts([{ ...stage, guide: '条数多时先做样板' }])).toBe(true)
-    expect(accepts([{ ...stage, guide: ' ' }])).toBe(false)
-    expect(accepts([{ ...stage, guide: '句'.repeat(81) }])).toBe(false)
-    expect(accepts([{ ...stage, engines: [] }])).toBe(false)
-    expect(accepts([{ ...stage, example: '把这篇文案拆成粗分镜' }])).toBe(true)
-    expect(accepts([{ ...stage, example: ' ' }])).toBe(false)
-    expect(accepts([{ ...stage, example: '句'.repeat(STAGE_EXAMPLE_LIMIT) }])).toBe(true)
-    expect(accepts([{ ...stage, example: '句'.repeat(STAGE_EXAMPLE_LIMIT + 1) }])).toBe(false)
+  it('只给某类插件的字段写错地方时说明原因', () => {
+    expect(problemOf({ turnUndo: 'api/turn-undo' })).toContain('只给提供工具（mcp）的插件')
+    expect(problemOf({ sidebar: 'page' })).toContain('sidebar：跟着项目的插件不能从侧栏整页打开')
+    expect(problemOf({ sidebar: 'panel', panel: false })).toContain('panel 不能是 false')
+    expect(problemOf({ daily: 'api/daily' })).toContain('只给全局插件')
   })
 
   it('限定引擎的一段只在项目用这几种引擎时用', () => {
-    const part = { engines: ['hyperframes' as const] }
-    expect(agentGuideApplies(part, 'hyperframes')).toBe(true)
-    expect(agentGuideApplies(part, 'remotion')).toBe(false)
-    expect(agentGuideApplies(part, null)).toBe(false)
+    const engines = { engines: ['hyperframes' as const] }
+    expect(agentGuideApplies(engines, 'hyperframes')).toBe(true)
+    expect(agentGuideApplies(engines, 'remotion')).toBe(false)
+    expect(agentGuideApplies(engines, null)).toBe(false)
     expect(agentGuideApplies({}, null)).toBe(true)
   })
 
@@ -113,119 +176,9 @@ describe('PluginManifest', () => {
     expect(stagesForEngine(stages, null).map((stage) => stage.id)).toEqual(['rough'])
   })
 
-  it('视图路径默认是插件前缀本身', () => {
-    const { view: _, ...withoutView } = editor
-    expect(PluginManifest.parse(withoutView).view).toBe('')
-  })
-
-  it('参数里不是占位符的花括号照原样留着', () => {
-    const command = ['node', '-e', 'setInterval(() => {}, 1000)', '{"a": 1}', '{repoDir}', '{port}', '{base}']
-    expect(PluginManifest.safeParse({ ...editor, command }).success).toBe(true)
-    expect(fillCommand(command, { repoDir: 'r', port: '1', base: '/' }).slice(2, 4)).toEqual([
-      'setInterval(() => {}, 1000)',
-      '{"a": 1}',
-    ])
-  })
-
-  it('给助手的工具（MCP）是可选的，规则和健康检查路径一样', () => {
-    expect(PluginManifest.parse(editor).mcp).toBeUndefined()
-    expect(PluginManifest.parse({ ...editor, mcp: 'mcp' }).mcp).toBe('mcp')
-    expect(PluginManifest.parse({ ...editor, mcp: 'tools/mcp' }).mcp).toBe('tools/mcp')
-  })
-
-  it('隔离框取文件的路径（sandbox）可选，是插件前缀下的一段', () => {
-    expect(PluginManifest.parse(editor).sandbox).toBeUndefined()
-    expect(PluginManifest.parse({ ...editor, sandbox: { path: 'sandbox/' } }).sandbox).toEqual({ path: 'sandbox/' })
-    for (const path of ['', '/', 'sandbox', '/sandbox/', 'a/b/', '../', 'a?b/'])
-      expect(PluginManifest.safeParse({ ...editor, sandbox: { path } }).success).toBe(false)
-  })
-
-  it('撤销一轮里工具的改动（turnUndo）可选，只给提供工具的插件', () => {
-    expect(PluginManifest.parse(editor).turnUndo).toBeUndefined()
-    expect(PluginManifest.parse({ ...editor, mcp: 'mcp', turnUndo: 'api/turn-undo' }).turnUndo).toBe('api/turn-undo')
-    const without = PluginManifest.safeParse({ ...editor, turnUndo: 'api/turn-undo' })
-    expect(without.success).toBe(false)
-    expect(without.error?.issues[0]?.message).toContain('只给提供工具（mcp）的插件')
-    expect(PluginManifest.safeParse({ ...editor, mcp: 'mcp', turnUndo: '/api/turn-undo' }).success).toBe(false)
-  })
-
-  it('入口：侧栏不写就没有，工作面板不写就能开', () => {
-    const parsed = PluginManifest.parse(editor)
-    expect(parsed.sidebar).toBeUndefined()
-    expect(parsed.panel).toBe(true)
-    expect(PluginManifest.parse({ ...editor, sidebar: 'panel' }).sidebar).toBe('panel')
-    expect(PluginManifest.parse({ ...editor, panel: false }).panel).toBe(false)
-  })
-
-  it('入口：整页只给全局插件，侧栏进工作面板的不能关掉工作面板', () => {
-    const global = {
-      ...editor,
-      scope: 'global',
-      command: ['tsx', 'server/main.ts', '--port', '{port}', '--base', '{base}'],
-    }
-    expect(PluginManifest.parse({ ...global, sidebar: 'page' }).sidebar).toBe('page')
-    expect(PluginManifest.parse({ ...global, sidebar: 'page', panel: false }).panel).toBe(false)
-    const page = parsePluginManifest({ ...editor, sidebar: 'page' })
-    expect(page.ok).toBe(false)
-    expect(page.ok ? '' : page.problem).toContain('sidebar：跟着项目的插件不能从侧栏整页打开')
-    const panel = parsePluginManifest({ ...editor, sidebar: 'panel', panel: false })
-    expect(panel.ok ? '' : panel.problem).toContain('panel 不能是 false')
-    expect(PluginManifest.safeParse({ ...editor, sidebar: 'tab' }).success).toBe(false)
-  })
-
-  it('每天叫一次只给全局插件', () => {
-    const command = ['tsx', 'server/main.ts', '--port', '{port}', '--base', '{base}']
-    const global = { ...editor, scope: 'global', command, daily: 'api/daily' }
-    expect(PluginManifest.parse(global).daily).toBe('api/daily')
-    const own = parsePluginManifest({ ...editor, daily: 'api/daily' })
-    expect(own.ok ? '' : own.problem).toContain('只给全局插件')
-  })
-
   it('视图的归属只用字母、数字、下划线和连字符', () => {
-    expect(isViewOwner('thr_01J')).toBe(true)
-    expect(isViewOwner('new-k3x9')).toBe(true)
-    expect(isViewOwner('')).toBe(false)
-    expect(isViewOwner('a/b')).toBe(false)
-    expect(isViewOwner('x'.repeat(65))).toBe(false)
-    expect(isViewOwner(1)).toBe(false)
-  })
-
-  it('忽略以后才用的字段', () => {
-    expect(PluginManifest.safeParse({ ...editor, contributes: { views: 1 } }).success).toBe(true)
-  })
-
-  it('图标和一句说明是可选的，给工作面板的标签和新标签页用', () => {
-    expect(PluginManifest.parse(editor).icon).toBeUndefined()
-    const parsed = PluginManifest.parse({ ...editor, icon: 'clapperboard', description: ' 预览和改时间线 ' })
-    expect(parsed).toMatchObject({ icon: 'clapperboard', description: '预览和改时间线' })
-  })
-
-  it.each([
-    ['id 大写', { id: 'Editor' }],
-    ['id 带下划线', { id: 'my_plugin' }],
-    ['名字为空', { name: '  ' }],
-    ['作用范围不认识', { scope: 'team' }],
-    ['命令为空', { command: [] }],
-    ['命令有空参数', { command: ['tsx', '', '{repoDir}', '{port}', '{base}'] }],
-    ['缺少 {port}', { command: ['tsx', 'main.ts', '{repoDir}', '{base}'] }],
-    ['缺少 {base}', { command: ['tsx', 'main.ts', '{repoDir}', '{port}'] }],
-    ['缺少 {repoDir}', { command: ['tsx', 'main.ts', '{port}', '{base}'] }],
-    ['不认识的占位符', { command: ['tsx', '{repoDir}', '{port}', '{base}', '{home}'] }],
-    ['健康检查路径以 / 开头', { health: '/api/health' }],
-    ['健康检查路径带协议', { health: 'http://127.0.0.1/api/health' }],
-    ['健康检查路径含 ..', { health: '../api/health' }],
-    ['视图路径含 ..', { view: 'a/../../b' }],
-    ['视图路径带反斜杠', { view: 'a\\b' }],
-    ['工具路径以 / 开头', { mcp: '/mcp' }],
-    ['工具路径带协议', { mcp: 'http://127.0.0.1:9/mcp' }],
-    ['工具路径含 ..', { mcp: '../mcp' }],
-    ['工具路径不是字符串', { mcp: true }],
-    ['图标名带大写', { icon: 'Film' }],
-    ['图标名带路径', { icon: '../film' }],
-    ['说明为空', { description: ' ' }],
-    ['说明超过 60 个字', { description: '字'.repeat(61) }],
-  ])('拒绝%s', (_, patch) => {
-    expect(PluginManifest.safeParse({ ...editor, ...patch }).success).toBe(false)
+    for (const owner of ['thr_01J', 'new-k3x9']) expect(isViewOwner(owner)).toBe(true)
+    for (const owner of ['', 'a/b', 'x'.repeat(65), 1]) expect(isViewOwner(owner)).toBe(false)
   })
 })
 
@@ -252,41 +205,25 @@ describe('创作流程的入口', () => {
 })
 
 describe('全局插件', () => {
-  const assets = {
-    id: 'assets',
-    name: '素材',
-    scope: 'global',
-    command: ['tsx', 'server/main.ts', '--port', '{port}', '--base', '{base}'],
-    health: 'api/health',
-  }
-
-  it('启动命令只要 {port} 和 {base}', () => {
-    expect(PluginManifest.parse(assets).scope).toBe('global')
-    expect(fillCommand(assets.command, { port: '9', base: '/plugins/assets/' })).toEqual([
-      'tsx',
-      'server/main.ts',
-      '--port',
-      '9',
-      '--base',
-      '/plugins/assets/',
-    ])
+  it('启动命令只要 {port} 和 {base}，不能有 {repoDir}', () => {
+    expect(PluginManifest.parse(global).scope).toBe('global')
+    const filled = ['tsx', 'server/main.ts', '--port', '9', '--base', '/plugins/assets/']
+    expect(fillCommand(globalCommand, { port: '9', base: '/plugins/assets/' })).toEqual(filled)
+    expect(problemOf({ ...global, command: [...globalCommand, '{repoDir}'] })).toBe(
+      'command：全局插件不跟着项目，启动命令不能有 {repoDir}',
+    )
+    expect(problemOf({ ...global, command: ['tsx', '{port}'] })).toBe('command：启动命令缺少 {base}')
   })
 
-  it('不能有 {repoDir}，也不能缺 {port}、{base}', () => {
-    const withRepo = parsePluginManifest({ ...assets, command: [...assets.command, '{repoDir}'] })
-    expect(withRepo).toEqual({ ok: false, problem: 'command：全局插件不跟着项目，启动命令不能有 {repoDir}' })
-    expect(parsePluginManifest({ ...assets, command: ['tsx', '{port}'] })).toEqual({
-      ok: false,
-      problem: 'command：启动命令缺少 {base}',
-    })
+  it('能从侧栏整页打开、每天叫一次', () => {
+    for (const patch of [{ sidebar: 'page' }, { sidebar: 'page', panel: false }, { daily: 'api/daily' }])
+      expect(PluginManifest.parse({ ...global, ...patch })).toMatchObject(patch)
   })
 
   it('要用存储时写收存储配置的路径', () => {
-    expect(PluginManifest.parse({ ...assets, storage: { path: 'api/storage' } }).storage).toEqual({
-      path: 'api/storage',
-    })
-    expect(PluginManifest.safeParse({ ...assets, storage: { path: '/api/storage' } }).success).toBe(false)
-    expect(PluginManifest.safeParse({ ...assets, storage: true }).success).toBe(false)
+    const storage = { path: 'api/storage' }
+    expect(PluginManifest.parse({ ...global, storage }).storage).toEqual(storage)
+    for (const bad of [{ path: '/api/storage' }, true]) expect(accepts({ ...global, storage: bad })).toBe(false)
   })
 })
 
@@ -308,9 +245,11 @@ describe('fillCommand', () => {
     expect(filled).toEqual(['tsx', '--repo=/home/me/My Videos/003 test', '41234', '/projects/prj_x/plugins/editor/'])
   })
 
-  it('值里的花括号不会再被替换', () => {
+  it('值里的花括号不会再被替换，不是占位符的花括号照原样留着', () => {
     const filled = fillCommand(['{repoDir}', '{port}'], { repoDir: '/tmp/{port}', port: '1', base: '/' })
     expect(filled).toEqual(['/tmp/{port}', '1'])
+    const plain = ['setInterval(() => {}, 1000)', '{"a": 1}']
+    expect(fillCommand(plain, { repoDir: 'r', port: '1', base: '/' })).toEqual(plain)
   })
 })
 
@@ -371,7 +310,7 @@ describe('清单里的设置', () => {
     ['路径以 / 开头', { settings: [width], settingsPath: '/api/settings' }],
     ['不是数组', { settings: { proxyWidth: width } }],
   ])('拒绝设置%s', (_, patch) => {
-    expect(PluginManifest.safeParse({ ...editor, ...patch }).success).toBe(false)
+    expect(accepts(patch)).toBe(false)
   })
 })
 
@@ -485,11 +424,14 @@ describe('窗口的种类', () => {
   })
 
   it('窗口重复、按参数开的放进新标签页、关掉工作面板还写窗口都算写错', () => {
-    expect(PluginManifest.safeParse({ ...editor, windows: [viewer, viewer] }).success).toBe(false)
-    expect(PluginManifest.safeParse({ ...editor, windows: [{ ...viewer, newTab: true }] }).success).toBe(false)
-    expect(PluginManifest.safeParse({ ...editor, panel: false, windows: [viewer] }).success).toBe(false)
-    expect(PluginManifest.safeParse({ ...editor, windows: [{ ...viewer, view: '/viewer' }] }).success).toBe(false)
-    expect(PluginManifest.safeParse({ ...editor, windows: [{ ...viewer, key: 'File' }] }).success).toBe(false)
+    for (const patch of [
+      { windows: [viewer, viewer] },
+      { windows: [{ ...viewer, newTab: true }] },
+      { panel: false, windows: [viewer] },
+      { windows: [{ ...viewer, view: '/viewer' }] },
+      { windows: [{ ...viewer, key: 'File' }] },
+    ])
+      expect(accepts(patch), JSON.stringify(patch)).toBe(false)
   })
 
   describe('窗口能开的工程文件', () => {
@@ -502,7 +444,7 @@ describe('窗口的种类', () => {
 
     it('没写窗口键、扩展名带点或大写、目录不以 / 结尾或往上走都算写错', () => {
       const { key: _key, ...keyless } = viewer
-      expect(PluginManifest.safeParse({ ...editor, windows: [{ ...keyless, files }] }).success).toBe(false)
+      expect(accepts({ windows: [{ ...keyless, files }] })).toBe(false)
       for (const bad of [
         { extensions: ['.mp4'] },
         { extensions: ['MP4'] },
@@ -511,7 +453,7 @@ describe('窗口的种类', () => {
         { extensions: ['mp4'], dirs: ['/abs/'] },
         { extensions: ['mp4'], dirs: ['../up/'] },
       ]) {
-        expect(PluginManifest.safeParse({ ...editor, windows: [{ ...viewer, files: bad }] }).success).toBe(false)
+        expect(accepts({ windows: [{ ...viewer, files: bad }] })).toBe(false)
       }
     })
 

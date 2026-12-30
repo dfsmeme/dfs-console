@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { copyOf, listSeparator, newEffectId } from '@dfs/contracts'
-import { openPluginDatabase } from '@dfs/plugin-server/database'
+import { openPluginDatabase, transaction } from '@dfs/plugin-server/database'
 import {
   EFFECT_DESCRIPTION_LIMIT,
   EFFECT_DURATION_DEFAULT,
@@ -132,18 +132,6 @@ export function openEffectsDatabase(file: string) {
   return openPluginDatabase(file, 'effects', (db) => {
     db.exec(SCHEMA)
   })
-}
-
-function transaction<T>(db: DatabaseSync, run: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const result = run()
-    db.exec('COMMIT')
-    return result
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
 }
 
 export function emptyState(name: string, origin: EffectOrigin): EffectState {

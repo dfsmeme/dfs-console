@@ -1,5 +1,6 @@
 import { newStyleId, STYLE_COVER_BYTES_LIMIT, STYLE_LOOK, STYLE_OVERVIEW } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { transaction } from '@dfs/plugin-server/database'
 import {
   CAPTION_LIMIT,
   type CarryNote,
@@ -39,7 +40,7 @@ import {
   usedReasons,
   usedSources,
 } from './curation.ts'
-import { type Database, transaction } from './db.ts'
+import type { Database } from './db.ts'
 import { coverTypeOf, decodeText, kindOf } from './files.ts'
 import { compareFiles, type ExampleRecord, exampleOf, fileOf, type MaterialRecord, type Snapshot } from './history.ts'
 import type { CuratedHead, Library, NewMaterial } from './library.ts'

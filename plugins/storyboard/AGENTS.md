@@ -28,7 +28,7 @@ server/project-delete.ts 删除工程时：列出分镜几条，删掉这个项�
 server/main.ts         启动：开库，拼起服务，请求交给 `@dfs/plugin-server/front`；页面默认读 dist/，开发模式用包里的 dev-pages.ts
 server/plugin.ts       插件的 ID 和名字（同素材插件）
 @dfs/plugin-server/config、project-files  数据目录、缓存目录、工作台地址、项目 ID、项目文件与视频工程
-server/db.ts           库 storyboard.db：整份、分镜的历史、撤销一轮的差别、素材的名字、看过的版本；还没搬去镜头表的旧数据（带镜头的）只读打开，等 `plugins/shotlist` 的搬数据命令
+server/db.ts           库 storyboard.db（读写在 `@dfs/plugin-server/project-store`，这里定表名和内容）：整份、分镜的历史、撤销一轮的差别、素材的名字、看过的版本；还没搬去镜头表的旧数据（带镜头的）只读打开，等 `plugins/shotlist` 的搬数据命令
 server/migrate.ts      整份的风格：库里多挂的风格并进风格描述，定主风格
 server/ops.ts          分镜的操作：整组成功或整组不写、对版本、自动起 ID、盖版本号（stamped）
 server/records.ts 和 @dfs/plugin-server/records  整份拆成一条条记录（整份、分镜）：比差别、倒回去、合并几次差别

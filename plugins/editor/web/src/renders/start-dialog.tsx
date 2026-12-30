@@ -34,6 +34,7 @@ import {
   type RenderTarget,
 } from '../../../shared/renders'
 import { engineGuardCopy } from '../copy/engines/engine-guard'
+import { rendersAppCopy } from '../copy/renders/renders-app'
 import { startDialogCopy } from '../copy/renders/start-dialog'
 import { fetchRenderCompositions, startRender } from './api'
 import { compositionPicker, defaultComposition, nameProblem, pickTarget, sameTarget, targetKey } from './renders'
@@ -152,6 +153,7 @@ export function StartRenderDialog({
   onStarted?: (job: RenderJob) => void
 }) {
   const copy = useCopy(startDialogCopy)
+  const renders = useCopy(rendersAppCopy)
   const guard = useCopy(engineGuardCopy)
 
   const [target, setTarget] = useState<RenderTarget | null>(null)
@@ -477,6 +479,12 @@ export function StartRenderDialog({
                 </div>
               </SettingRow>
             </fieldset>
+            {!state.remote && !state.library ? (
+              <p className="flex items-start gap-1.5 text-warning-foreground text-sm">
+                <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                {renders.noAssets}
+              </p>
+            ) : null}
             {state.lastDone?.changed === false &&
             state.lastDone.engine === target?.engine &&
             state.lastDone.dir === target?.dir ? (

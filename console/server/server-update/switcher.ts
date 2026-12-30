@@ -11,14 +11,7 @@ import { VerifyError } from '@dfs/updater/errors'
 import { rollbackCheck } from '@dfs/updater/upgrade'
 import type { ControlReply } from '../control-socket.ts'
 import { serverUpdateCopy } from '../copy/server-update.ts'
-import {
-  acquireDataDirLock,
-  blockedStart,
-  lockState,
-  processAlive,
-  readDataDirLock,
-  uncertainLockMessage,
-} from '../data-dir-lock.ts'
+import { acquireDataDirLock, activeLock, blockedStart, lockState, uncertainLockMessage } from '../data-dir-lock.ts'
 import { makeReadOnly, makeWritable } from '../service/install.ts'
 import { extractPackage } from '../service/package-archive.ts'
 import { type PointerName, pointerStyle, readPointer, writePointer } from '../service/pointer.ts'
@@ -82,8 +75,6 @@ class StartRefused extends SwitchError {}
 export class HandoffError extends SwitchError {}
 
 export class BusyError extends SwitchError {}
-
-export class ConfirmNeeded extends SwitchError {}
 
 function now(deps: SwitchDeps) {
   return (deps.now ?? Date.now)()
@@ -205,8 +196,7 @@ async function waitStopped(deps: SwitchDeps) {
   const deadline = Date.now() + STOP_TIMEOUT_MS
   while (Date.now() < deadline) {
     const state = await unitState(deps.systemctl, layout.unit)
-    const holder = readDataDirLock(layout.dataDir)
-    if (state !== 'active' && state !== 'deactivating' && !(holder && processAlive(holder.pid))) return
+    if (state !== 'active' && state !== 'deactivating' && !activeLock(layout.dataDir)) return
     await new Promise((done) => setTimeout(done, 500))
   }
   throw new SwitchError(copyOf(serverUpdateCopy).unitFailed)
@@ -485,16 +475,13 @@ export async function resume(deps: SwitchDeps, record: SwitchRecord) {
   return record.outcome
 }
 
-export async function runSwitch(
-  deps: SwitchDeps,
-  options: { confirm: boolean; auto?: boolean; prepared?: () => Promise<PrepareReply> },
-) {
+export async function runSwitch(deps: SwitchDeps, options: { confirm: boolean; auto?: boolean }) {
   const copy = copyOf(serverUpdateCopy)
   const { layout } = deps
   const open = checkedRecord(layout)
   if (open?.step === 'recovery') throw new SwitchError(copy.inRecovery)
   if (open && open.step !== 'done') return resume(deps, open)
-  const prepared = options.prepared ? await options.prepared() : await prepare(deps)
+  const prepared = await prepare(deps)
   const release = prepared.release
   const from = layout.release
   if (!release) {
@@ -510,7 +497,7 @@ export async function runSwitch(
     release.permission ?? null,
   ].filter((line): line is string => Boolean(line))
   if (reasons.length && (options.auto || !options.confirm))
-    throw new ConfirmNeeded(copy.needsConfirm([...new Set(reasons)].join('\n')))
+    throw new SwitchError(copy.needsConfirm([...new Set(reasons)].join('\n')))
   if (!release.package) throw new SwitchError(copy.notReady(release.version))
   try {
     await verifyFile(prepared.file, release.package)

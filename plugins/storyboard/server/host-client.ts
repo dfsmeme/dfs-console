@@ -6,14 +6,11 @@ import {
   EffectId,
   EffectList,
   HOST_CLIMBS_PATH,
-  HOST_PROJECTS_PATH,
   type HostClimb,
   type HostClimbsResponse,
   type HostProject,
-  HostProjects,
   HostVideoPlatform,
   hostVideoPlatformPath,
-  PLUGIN_TOKEN_HEADER,
   SHOTLIST_PLUGIN_ID,
   SHOTLIST_SHOTS_PATH,
   ShotListBrief,
@@ -34,7 +31,7 @@ import {
   topicBriefPath,
   type VideoPlatform,
 } from '@dfs/contracts'
-import { HostCaller, type HostClientOptions, imageThrough } from '@dfs/plugin-server/host-client'
+import { HostApi, HostCaller, type HostClientOptions, imageThrough } from '@dfs/plugin-server/host-client'
 import type { EffectsResponse, StylesResponse } from '../shared/api.ts'
 import { hostClientCopy } from './copy/host-client.ts'
 
@@ -129,23 +126,18 @@ export class StylesClient {
 export const STANDALONE_CLIMBS = (): string => copyOf(hostClientCopy).noClimb
 
 export class ClimbHostClient {
-  readonly #options: HostClientOptions
+  readonly #host: HostApi
 
   constructor(options: HostClientOptions) {
-    this.#options = options
+    this.#host = new HostApi(options, STANDALONE_CLIMBS)
   }
 
   get available() {
-    return Boolean(this.#options.hostUrl && this.#options.token)
+    return this.#host.available
   }
 
   async list(): Promise<HostClimb[]> {
-    const { hostUrl, token } = this.#options
-    if (!hostUrl || !token) throw new Error(STANDALONE_CLIMBS())
-    const res = await (this.#options.fetch ?? fetch)(`${hostUrl}${HOST_CLIMBS_PATH}`, {
-      headers: { [PLUGIN_TOKEN_HEADER]: token },
-      signal: AbortSignal.timeout(10_000),
-    })
+    const res = await this.#host.get(HOST_CLIMBS_PATH, { signal: AbortSignal.timeout(10_000) })
     const body = (await res.json().catch(() => null)) as HostClimbsResponse | { error?: string } | null
     if (!res.ok || !body || !('climbs' in body))
       throw new Error(
@@ -156,26 +148,14 @@ export class ClimbHostClient {
 }
 
 export class ProjectsClient {
-  readonly #options: HostClientOptions
+  readonly #host: HostApi
 
   constructor(options: HostClientOptions) {
-    this.#options = options
+    this.#host = new HostApi(options)
   }
 
-  async list(): Promise<HostProject[] | null> {
-    const { hostUrl, token } = this.#options
-    if (!hostUrl || !token) return null
-    try {
-      const res = await (this.#options.fetch ?? fetch)(`${hostUrl}${HOST_PROJECTS_PATH}`, {
-        headers: { [PLUGIN_TOKEN_HEADER]: token },
-        signal: AbortSignal.timeout(3000),
-      })
-      if (!res.ok) return null
-      const parsed = HostProjects.safeParse(await res.json())
-      return parsed.success ? parsed.data.projects : null
-    } catch {
-      return null
-    }
+  list(): Promise<HostProject[] | null> {
+    return this.#host.projects(3000).catch(() => null)
   }
 }
 
@@ -201,21 +181,16 @@ export class TopicsClient {
 }
 
 export class VideoClient {
-  readonly #options: HostClientOptions
+  readonly #host: HostApi
   readonly #assets: HostCaller
 
   constructor(options: HostClientOptions) {
-    this.#options = options
+    this.#host = new HostApi(options, () => copyOf(hostClientCopy).noVideo)
     this.#assets = new HostCaller(options, ASSETS_PLUGIN_ID)
   }
 
   async platform(asked: VideoPlatform | null): Promise<HostVideoPlatform> {
-    const { hostUrl, token } = this.#options
-    if (!hostUrl || !token) throw new Error(copyOf(hostClientCopy).noVideo)
-    const res = await (this.#options.fetch ?? fetch)(hostUrl + hostVideoPlatformPath(asked), {
-      headers: { [PLUGIN_TOKEN_HEADER]: token },
-      signal: AbortSignal.timeout(10_000),
-    })
+    const res = await this.#host.get(hostVideoPlatformPath(asked), { signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(copyOf(hostClientCopy).consoleBad(res.status))
     return HostVideoPlatform.parse(await res.json())
   }

@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { BrowseResponse } from '../shared/api.ts'
 import { BROWSE_LIMIT, browseDirectory, browsePlaces, checkDirectory, makeDirectory } from './browse.ts'
-import { makeVideoRepo, pairCookie, startTestConsole, tempDir } from './testing.ts'
+import { startTestConsole } from './test-console.ts'
+import { makeVideoRepo, pairCookie, tempDir } from './testing.ts'
 
 let scratch: ReturnType<typeof tempDir>
 let home: string

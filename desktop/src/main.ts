@@ -478,7 +478,7 @@ const verifiedWorkspace = workspaceVerifier(selection.selected, {
 })
 
 async function observeService() {
-  if (quitting || starting || problem) return
+  if (quitting || starting) return
   const holder = localLock(dataDir)
   if (connectedPid && (connectedPid !== holder?.pid || connectedId !== holder?.instanceId)) {
     server?.close()
@@ -498,6 +498,7 @@ async function observeService() {
 
 async function connectTo(holder: LocalHolder) {
   stopped = false
+  problem = null
   connectedPid = holder.pid
   connectedId = holder.instanceId
   port = holder.port
@@ -881,7 +882,7 @@ function updateTray() {
 }
 
 function createTray() {
-  const image = nativeImage.createFromPath(iconPath('tray.png'))
+  const image = nativeImage.createFromPath(iconPath(process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png'))
   tray = new Tray(image)
   tray.on('click', reopenWindow)
   updateTray()

@@ -24,7 +24,6 @@ import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, Trash2 } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 import { CompactSelect } from '@/components/compact-select'
 import { Hint } from '@/components/hint'
-import { SectionBody, SectionFrame, SectionHeader } from '@/components/section-frame'
 import { SegmentedChoice } from '@/components/segmented-choice'
 import { layersCopy } from '../copy/edit/layers'
 import { duplicateLayer, removeLayer, restackLayer } from './layer-actions'
@@ -34,7 +33,7 @@ import type { Edit } from './use-edit'
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-7 items-center gap-2 text-xs">
-      <span className="w-20 shrink-0 text-muted-foreground">{label}</span>
+      <span className="w-20 shrink-0 break-words text-muted-foreground">{label}</span>
       <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
     </div>
   )
@@ -198,13 +197,13 @@ function ControlInput({
 
 function Section({ title, children, trail }: { title: string; children: ReactNode; trail?: ReactNode }) {
   return (
-    <SectionFrame>
-      <SectionHeader>
-        <span className="flex-1 font-medium text-xs">{title}</span>
+    <section className="flex flex-col gap-1.5 border-t pt-2">
+      <div className="flex items-center gap-2">
+        <h3 className="flex-1 font-medium text-sm">{title}</h3>
         {trail}
-      </SectionHeader>
-      <SectionBody className="flex flex-col gap-1.5">{children}</SectionBody>
-    </SectionFrame>
+      </div>
+      {children}
+    </section>
   )
 }
 

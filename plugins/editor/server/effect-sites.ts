@@ -66,11 +66,11 @@ export function effectSiteName(site: Pick<EffectSite, 'name' | 'draft' | 'versio
 }
 
 export class EffectSites {
-  readonly #host: Pick<HostClient, 'call'> | null
+  readonly #host: Pick<HostClient, 'callPlugin'> | null
   readonly #sites = new Map<string, EffectSite>()
   readonly #changed = new Set<(site: EffectSite) => void>()
 
-  constructor(host: Pick<HostClient, 'call'> | null) {
+  constructor(host: Pick<HostClient, 'callPlugin'> | null) {
     this.#host = host
   }
 
@@ -88,7 +88,7 @@ export class EffectSites {
     const parsed = key ? parseEffectDemoKey(key) : null
     if (!parsed) return NOT_AN_EFFECT()
     if (!this.#host) return STANDALONE_EFFECTS()
-    const res = await this.#host.call(null, STYLES, EFFECTS_API.bench(parsed.id, parsed.draft))
+    const res = await this.#host.callPlugin(null, STYLES, EFFECTS_API.bench(parsed.id, parsed.draft))
     const bench = EffectBench.safeParse(await res.json().catch(() => null))
     if (!bench.success) return copyOf(effectSitesCopy).stylesBad(res.status)
     if (!bench.data.ok) return bench.data.error

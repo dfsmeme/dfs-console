@@ -1,9 +1,10 @@
 import { copyOf } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
-import { MonitorPlay } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronDown, MonitorPlay } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AreaEmpty, AreaLoading } from '@/components/area-empty'
 import { AreaFailure } from '@/components/area-failure'
 import { Hint } from '@/components/hint'
@@ -13,7 +14,10 @@ import { type Failure, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/
 import { embedded, onViewParams } from '@/lib/host'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
 import type { PublishSection } from '../../../shared/publishing'
+import { jobStageText, recordTitle } from '../../../shared/render-text'
 import { currentRender, latestRender, type RenderRecord, type RendersState } from '../../../shared/renders'
+import { publishingCopy } from '../copy/publishing/publishing'
+import { renderViewsCopy } from '../copy/renders/render-views'
 import { rendersAppCopy } from '../copy/renders/renders-app'
 import { PublishingSections } from '../publishing/publishing'
 import { fetchRenders, useNow } from './api'
@@ -28,6 +32,74 @@ function startBlocker(state: RendersState) {
   if (state.active) return copyOf(rendersAppCopy).rendering(state.active.name)
   if (!state.targets.length) return copyOf(rendersAppCopy).noProject
   return null
+}
+
+function jumpTo(id: string) {
+  const target = document.getElementById(id) ?? document.getElementById('publishing-status')
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
+}
+
+function RenderNavigation({ record, state }: { record: RenderRecord | null; state: RendersState }) {
+  const copy = useCopy(renderViewsCopy)
+  const publishing = useCopy(publishingCopy)
+  const destination = useRef<string | null>(null)
+  const sections = [
+    ...(state.active ? [{ id: 'render-active', label: jobStageText(state.active) }] : []),
+    ...(record ? [{ id: 'render-record', label: recordTitle(record) }] : []),
+    ...(record?.result === 'done' && !state.remote
+      ? [
+          { id: 'render-covers', label: publishing.covers },
+          { id: 'render-ideas', label: publishing.ideas },
+          { id: 'render-activities', label: publishing.activities },
+        ]
+      : []),
+    { id: 'render-history', label: copy.records },
+  ]
+  return (
+    <nav className="flex min-w-0 items-center gap-1" aria-label={copy.records}>
+      <Menu
+        onOpenChangeComplete={(open) => {
+          if (!open && destination.current) {
+            jumpTo(destination.current)
+            destination.current = null
+          }
+        }}
+      >
+        <MenuTrigger
+          render={<Button variant="outline" size="sm" className="min-w-0 shrink" data-testid="render-jump" />}
+        >
+          <span className="truncate">{record ? recordTitle(record) : copy.records}</span>
+          <ChevronDown />
+        </MenuTrigger>
+        <MenuPopup align="start">
+          {sections.map(({ id, label }) => (
+            <MenuItem
+              key={id}
+              onClick={() => {
+                destination.current = id
+              }}
+            >
+              {label}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+      {sections
+        .filter(({ id }) => id !== 'render-record' && id !== 'render-active')
+        .map(({ id, label }) => (
+          <Button
+            key={id}
+            variant="ghost"
+            size="sm"
+            className="hidden @[58rem]/renders:inline-flex"
+            onClick={() => jumpTo(id)}
+          >
+            {label}
+          </Button>
+        ))}
+    </nav>
+  )
 }
 
 function Renders({ state }: { state: RendersState }) {
@@ -98,7 +170,7 @@ function Renders({ state }: { state: RendersState }) {
     >
       {state.remote.problem ?? copy.remoteNote(state.remote.machine)}
     </p>
-  ) : !state.library ? (
+  ) : !state.library && (state.active || record?.result !== 'done') ? (
     <p className={cn('text-muted-foreground text-xs', WRAP_AT_PUNCTUATION)}>{copy.noAssets}</p>
   ) : null
   const nothing = !state.active && state.records.length === 0
@@ -117,21 +189,30 @@ function Renders({ state }: { state: RendersState }) {
   return (
     <div className="@container/renders flex h-view flex-col bg-background">
       <ViewBar icon={MonitorPlay} view={copy.render}>
-        {!embedded ? <span className="min-w-0 truncate text-muted-foreground text-sm">{state.projectName}</span> : null}
-        {nothing ? null : (
-          <Hint label={blocker} className="ms-auto">
-            <Button
-              size="sm"
-              className="ms-auto shrink-0"
-              onClick={start}
-              disabled={Boolean(blocker)}
-              data-testid="renders-start"
-            >
-              <MonitorPlay />
-              {copy.render}
-            </Button>
-          </Hint>
-        )}
+        {!embedded ? (
+          <span className="hidden @[26rem]/renders:block max-w-40 min-w-0 truncate text-muted-foreground text-sm">
+            {state.projectName}
+          </span>
+        ) : null}
+        {nothing ? null : <RenderNavigation record={record} state={state} />}
+        <div className="flex grow justify-end">
+          {nothing ? null : (
+            <Hint label={blocker ?? copy.render}>
+              <Button
+                size="sm"
+                className="max-w-32 @max-[22rem]/renders:size-8 @max-[22rem]/renders:px-0 @[26rem]/renders:max-w-none"
+                onClick={start}
+                disabled={Boolean(blocker)}
+                data-testid="renders-start"
+              >
+                <MonitorPlay />
+                <span className="truncate @max-[22rem]/renders:sr-only">
+                  {state.active ? jobStageText(state.active) : copy.render}
+                </span>
+              </Button>
+            </Hint>
+          )}
+        </div>
       </ViewBar>
       {nothing ? (
         <main className="flex min-h-0 flex-1 flex-col">
@@ -185,6 +266,7 @@ function Renders({ state }: { state: RendersState }) {
                   setFollow(id === latestId)
                   setSelected(id)
                   setFocus(null)
+                  requestAnimationFrame(() => jumpTo('render-record'))
                 }}
                 now={now}
               />

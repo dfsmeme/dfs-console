@@ -1,3 +1,8 @@
 @import "tailwindcss";
 @import "@dfs/ui/theme.css";
 @import "@dfs/ui/plugin-layout.css";
+
+main {
+  padding-bottom: var(--host-inset-bottom, 0px);
+  scroll-padding-bottom: var(--host-inset-bottom, 0px);
+}

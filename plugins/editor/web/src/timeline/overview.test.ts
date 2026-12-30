@@ -29,11 +29,12 @@ describe('时间线工具放不下时', () => {
   it('先去掉文字，再收进更多操作，选一段最后收', () => {
     expect(toolsPlan(500, tools, 'en')).toEqual({
       inline: new Set(['select', 'loop', 'all', 'zoom', 'fit']),
-      labels: true,
+      labels: new Set(['select', 'fit']),
+      showStatus: true,
     })
-    expect(toolsPlan(402, tools, 'en').labels).toBe(false)
-    expect(toolsPlan(402, tools, 'zh').labels).toBe(true)
-    expect(toolsPlan(450, tools, 'en', true).labels).toBe(false)
+    expect(toolsPlan(402, tools, 'en').labels).toEqual(new Set(['select']))
+    expect(toolsPlan(402, tools, 'zh').labels.size).toBe(2)
+    expect(toolsPlan(450, tools, 'en', true).labels).toEqual(new Set(['select']))
     expect(toolsPlan(180, tools, 'en').inline.size).toBe(5)
     expect([...toolsPlan(110, tools, 'en').inline]).toEqual(['select', 'fit'])
     expect([...toolsPlan(72, tools, 'en').inline]).toEqual(['select'])

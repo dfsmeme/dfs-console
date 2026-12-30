@@ -11,8 +11,8 @@ import {
   withSubject,
 } from '@dfs/contracts'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { answerMcp, errorResult, textResult } from '@dfs/plugin-server/mcp'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
   CallToolRequestSchema,
   type CallToolResult,
@@ -79,14 +79,6 @@ interface Definition<T extends z.ZodType> {
 }
 
 const define = <T extends z.ZodType>(definition: Definition<T>) => definition as unknown as Definition<z.ZodType>
-
-function textResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }] }
-}
-
-function errorResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }], isError: true }
-}
 
 function seenResult(seen: Seen): CallToolResult {
   const copy = say()
@@ -510,16 +502,6 @@ export function createMcpHandler(deps: McpDeps, version = '0.0.0') {
     server.setRequestHandler(CallToolRequestSchema, async (call) =>
       callTool(deps, call.params.name, call.params.arguments, project, threadId),
     )
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    })
-    await server.connect(transport)
-    try {
-      return await transport.handleRequest(request)
-    } finally {
-      await transport.close().catch(() => {})
-      await server.close().catch(() => {})
-    }
+    return answerMcp(server, request)
   }
 }

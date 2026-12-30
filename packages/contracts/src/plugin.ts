@@ -183,7 +183,7 @@ const StorageUse = z.object({ path: RelativeUrlPath })
 
 const MainWindow = z.object({ name: LocalizedText, icon: PluginIcon.optional() })
 
-const EventsUse = z.object({ path: RelativeUrlPath })
+const EventsUse = z.object({ path: RelativeUrlPath, items: z.array(PluginId).default([]) })
 
 export const AGENT_GUIDE_PARTS_LIMIT = 16
 export const AGENT_GUIDE_PART_LIMIT = 2000

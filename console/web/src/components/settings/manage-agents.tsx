@@ -28,8 +28,8 @@ import {
 import { onboardingChecksCopy } from '../../copy/components/onboarding-checks'
 import { manageAgentsCopy } from '../../copy/components/settings/manage-agents'
 import { useCopy } from '../../lib/language'
-import { EnabledSwitch, focusAgent, RemoveAgent, RestoreAgent, StatusDot, useActionError } from './agent-controls'
-import { agentState, neverSignedIn, providerVersionLabel } from './provider-status'
+import { AgentStatus, EnabledSwitch, focusAgent, RemoveAgent, RestoreAgent, useActionError } from './agent-controls'
+import { providerVersionLabel } from './provider-status'
 import { ProviderRefreshActions, UpdateAllButton, VersionAdvisory } from './provider-updates'
 import { SettingsRow, SettingsSection } from './settings-layout'
 
@@ -59,8 +59,6 @@ function AddedAgentRow({
   const { enabled, accentColor } = providerPreferences(snapshot, id)
   const [error, setError] = useActionError()
   const status = reported && providerForSession(reported)
-  const { headline, detail } = agentState(status, enabled)
-  const reason = neverSignedIn(status) ? null : detail
   const version = providerVersionLabel(status?.version)
   const name = PROVIDER_NAMES[id]
   return (
@@ -89,12 +87,7 @@ function AddedAgentRow({
       }
       status={
         <>
-          <p>
-            <StatusDot status={status} enabled={enabled} />
-            <span className={reason ? ABOVE_ROW_LINK : undefined}>
-              <ErrorText text={reason ?? headline} />
-            </span>
-          </p>
+          <AgentStatus status={status} enabled={enabled} />
           <div className={ABOVE_ROW_LINK}>
             <ToolAction row={id} setup={setup} />
           </div>
@@ -161,31 +154,27 @@ function AvailableAgentRow({
   return (
     <SettingsRow
       data-agent={id}
-      inline
+      inline={!tool || tool === 'ready'}
       title={
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           <ProviderIcon provider={id} accentColor={accentColor} className="size-4" />
           {PROVIDER_NAMES[id]}
         </span>
       }
       description={removed ? copy.removed : targeted ? copy.absent : found}
-      status={
-        setup.install || error ? (
-          <>
-            <ToolAction row={id} setup={setup} />
-            <RowError error={error} />
-          </>
-        ) : null
-      }
+      status={error ? <RowError error={error} /> : null}
       control={
-        removed ? (
-          <RestoreAgent id={id} onRestore={add} trigger={<Button variant="outline">{copy.restore}</Button>} />
-        ) : (
-          <Button variant="outline" disabled={busy} onClick={() => void add(true)}>
-            <Plus />
-            {copy.first}
-          </Button>
-        )
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
+          <ToolAction row={id} setup={setup} />
+          {removed ? (
+            <RestoreAgent id={id} onRestore={add} trigger={<Button variant="outline">{copy.restore}</Button>} />
+          ) : (
+            <Button variant="outline" disabled={busy} onClick={() => void add(true)}>
+              <Plus />
+              {copy.first}
+            </Button>
+          )}
+        </div>
       }
     />
   )
@@ -227,7 +216,7 @@ export function ManageAgentsPanel({ snapshot, target }: { snapshot: SettingsSnap
           <ToolAction row={tools?.node === 'ready' ? 'npm' : 'node'} setup={setup} />
         </div>
       ) : null}
-      {!target ? (
+      {!target && added.length ? (
         <SettingsSection
           title={copy.added}
           headerAction={
@@ -237,19 +226,15 @@ export function ManageAgentsPanel({ snapshot, target }: { snapshot: SettingsSnap
             </>
           }
         >
-          {added.length ? (
-            added.map((id) => (
-              <AddedAgentRow
-                key={id}
-                id={id}
-                snapshot={snapshot}
-                setup={setup}
-                reported={providers.find((candidate) => candidate.id === id)}
-              />
-            ))
-          ) : (
-            <SettingsRow title={copy.empty} description={copy.emptyNote} />
-          )}
+          {added.map((id) => (
+            <AddedAgentRow
+              key={id}
+              id={id}
+              snapshot={snapshot}
+              setup={setup}
+              reported={providers.find((candidate) => candidate.id === id)}
+            />
+          ))}
         </SettingsSection>
       ) : null}
       {available.length ? (
@@ -260,9 +245,14 @@ export function ManageAgentsPanel({ snapshot, target }: { snapshot: SettingsSnap
               <Button variant="ghost" size="sm" onClick={() => navigate(settingsPath(PROVIDERS_SECTION))}>
                 {copy.manage}
               </Button>
+            ) : !added.length ? (
+              <ProviderRefreshActions onRefresh={recheck} />
             ) : null
           }
         >
+          {!target && !added.length ? (
+            <p className="px-4 py-3 text-muted-foreground text-sm">{copy.emptyNote}</p>
+          ) : null}
           {available.map((id) => (
             <AvailableAgentRow key={id} id={id} snapshot={snapshot} setup={setup} targeted={Boolean(target)} />
           ))}

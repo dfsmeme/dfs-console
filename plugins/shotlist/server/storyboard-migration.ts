@@ -12,8 +12,9 @@ import {
   shotListIssues,
   storyboardBrief,
 } from '@dfs/contracts'
+import { transaction } from '@dfs/plugin-server/database'
 import { shotSeconds } from '../shared/animatic.ts'
-import { type Database, transaction } from './db.ts'
+import type { Database } from './db.ts'
 
 type Raw = Record<string, unknown>
 

@@ -3,7 +3,8 @@ import { DEFAULT_MODEL_TRAITS, remoteProjectId, type ThreadStreamMessage } from 
 import { THREAD_GONE_CLOSE_CODE, threadEventsPath } from '../../shared/event-stream.ts'
 import { issuePairingCode } from '../pairing-codes.ts'
 import { wireCards } from '../plugins/cards.ts'
-import { openEventClient, pairCookie, startTestConsole, type TestConsole, until } from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { openEventClient, pairCookie, until } from '../testing.ts'
 import { RemoteStore } from './store.ts'
 import { delegatedSession } from './task-protocol.ts'
 

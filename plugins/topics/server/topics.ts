@@ -1,4 +1,5 @@
 import { copyOf, type TopicBrief, TopicMaterial, TopicOutline } from '@dfs/contracts'
+import { transaction } from '@dfs/plugin-server/database'
 import {
   type Author,
   BRIEF_LIMIT,
@@ -21,7 +22,7 @@ import {
 } from '../shared/api.ts'
 import { sameOutline, samePart } from '../shared/outlines.ts'
 import { topicsCopy } from './copy/topics.ts'
-import { type Database, transaction } from './db.ts'
+import type { Database } from './db.ts'
 import { newId } from './ids.ts'
 import type { Leads } from './leads.ts'
 import { materialText } from './material-text.ts'

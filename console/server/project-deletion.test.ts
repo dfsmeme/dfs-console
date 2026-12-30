@@ -14,6 +14,7 @@ import {
   ProjectDeletion,
 } from './project-deletion.ts'
 import { PROJECT_FILE } from './projects.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
 import {
   echoGlobalPlugin,
   echoPlugin,
@@ -22,8 +23,6 @@ import {
   makeVideoRepo,
   openEventClient,
   pairCookie,
-  startTestConsole,
-  type TestConsole,
   tempDir,
   until,
   writeJson,

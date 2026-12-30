@@ -6,7 +6,7 @@ import { buildSync } from 'esbuild'
 import { describe, expect, it } from 'vitest'
 import { editionDefine } from '../scripts/edition.ts'
 
-function run(source: boolean, development: boolean, version: string, root?: string) {
+function run(source: boolean, version: string, root?: string) {
   const result = buildSync({
     stdin: {
       contents: `
@@ -32,10 +32,7 @@ function run(source: boolean, development: boolean, version: string, root?: stri
     platform: 'node',
     format: 'esm',
     write: false,
-    define: {
-      ...(source ? {} : editionDefine('personal')),
-      ...(development ? { __DFS_DEVELOPMENT__: 'true' } : {}),
-    },
+    define: source ? {} : editionDefine('personal'),
   })
   return JSON.parse(
     execFileSync(process.execPath, ['--input-type=module', '-e', result.outputFiles[0].text, ...(root ? [root] : [])], {
@@ -46,22 +43,20 @@ function run(source: boolean, development: boolean, version: string, root?: stri
 }
 
 describe('联调版本', () => {
-  it('只有源码和专用构建读取版本，普通包只给环境变量无效，路径不当版本', () => {
-    expect(run(true, false, 'dev-123+45')).toEqual(['dev-123+45'])
-    expect(run(false, true, 'dev-123+45')).toEqual(['dev-123+45'])
-    expect(run(false, false, 'dev-123+45')).toEqual([null])
-    expect(run(true, false, '/tmp/project')).toEqual([null])
+  it('只有源码读取版本，打包后只给环境变量无效，路径不当版本', () => {
+    expect(run(true, 'dev-123+45')).toEqual(['dev-123+45'])
+    expect(run(false, 'dev-123+45')).toEqual([null])
+    expect(run(true, '/tmp/project')).toEqual([null])
   })
 
-  it.runIf(process.platform === 'linux')('源码实例只在界面变化后更新摘要，打包的联调版保留指定版本', () => {
+  it.runIf(process.platform === 'linux')('源码实例只在界面变化后更新摘要', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dev-version-'))
     try {
       mkdirSync(join(dir, 'plugins/demo/web'), { recursive: true })
-      const [before, cached, after] = run(true, false, 'server', dir)
+      const [before, cached, after] = run(true, 'server', dir)
       expect(before).toMatch(/^server\.ui-[0-9a-f]{12}$/)
       expect(cached).toBe(before)
       expect(after).not.toBe(before)
-      expect(run(false, true, 'package', dir)).toEqual(['package', 'package', 'package'])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

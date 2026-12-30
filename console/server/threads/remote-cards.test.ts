@@ -4,7 +4,7 @@ import { type Database, openDataDir } from '../db.ts'
 import { EventHub } from '../events.ts'
 import { grantedTestProject } from '../test-fixtures/remote-project.ts'
 import { FakeSession, tempDir, until } from '../testing.ts'
-import { Conversations } from './conversations.ts'
+import { Conversations, TEXT_FLUSH_MS } from './conversations.ts'
 
 let project: string
 const first = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
@@ -169,4 +169,15 @@ it.each(['成功', '失败'])('插话转补发后仅新一轮的确认生效，�
   expect(conversations.hasDeliveredAsset(id, first)).toBe(result === '成功')
   const users = conversations.store.threadItems(id).filter(({ item }) => item.type === 'user' && item.cardsDelivered)
   expect(users.map(({ turnId }) => turnId)).toEqual(result === '成功' ? [resend.turnId] : [])
+})
+
+it('远程会话的流式中间行都留着，历史截止和确认记录可能指向它们', async () => {
+  const { id } = await conversations.create(project, input)
+  const rows = () => conversations.store.eventsAfter(id, 0).filter((event) => event.itemId === 'a')
+  for (const [index, text] of ['一', '一二', '一二三'].entries()) {
+    session.ctx.sink.item('a', { type: 'assistant', text, streaming: true }, true)
+    await until(() => rows().length === index + 1, TEXT_FLUSH_MS * 20)
+  }
+  session.ctx.sink.item('a', { type: 'assistant', text: '一二三四', streaming: false })
+  expect(rows()).toHaveLength(4)
 })

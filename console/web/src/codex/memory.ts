@@ -5,7 +5,7 @@ const LIMIT = 50
 export const SIDEBAR_PLACE = 'sidebar'
 
 export interface Place {
-  project: string
+  project: string | null
   view: PanelView
 }
 
@@ -19,7 +19,7 @@ export function placesOf(text: string | null): Places {
       (entry): entry is [string, Place] =>
         Array.isArray(entry) &&
         typeof entry[0] === 'string' &&
-        typeof entry[1]?.project === 'string' &&
+        (entry[1]?.project === null || typeof entry[1]?.project === 'string') &&
         PANEL_VIEWS.includes(entry[1]?.view),
     )
   } catch {

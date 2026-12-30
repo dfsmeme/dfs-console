@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { isOriginAllowed, needsOriginCheck } from './origin.ts'
 
 describe('isOriginAllowed', () => {
+  it('HTTPS 转发需要端口一致', () => {
+    const headers = { 'x-forwarded-host': 'desk.example.ts.net:9012' }
+    expect(isOriginAllowed({ ...headers, origin: 'https://desk.example.ts.net:9012' })).toBe(true)
+    expect(isOriginAllowed({ ...headers, origin: 'https://desk.example.ts.net' })).toBe(false)
+  })
+
   it('没有 Origin 时放行', () => {
     expect(isOriginAllowed({ host: '127.0.0.1:9010' })).toBe(true)
   })

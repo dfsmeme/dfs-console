@@ -4,17 +4,8 @@ import { HOST_ITEMS_CHANGED_PATH, PLUGIN_TOKEN_HEADER } from '@dfs/contracts'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { ConsoleEvent, ThreadSummary } from '../../shared/api.ts'
 import type { BookmarksResponse, ProjectItemsResponse } from '../../shared/items.ts'
-import {
-  addProject,
-  echoPlugin,
-  FakeProvider,
-  makeVideoRepo,
-  pairCookie,
-  startTestConsole,
-  type TestConsole,
-  tempDir,
-  writeText,
-} from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { addProject, echoPlugin, FakeProvider, makeVideoRepo, pairCookie, tempDir, writeText } from '../testing.ts'
 
 let c: TestConsole
 let scratch: ReturnType<typeof tempDir>

@@ -15,6 +15,7 @@ import {
   windowId,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { errorResult, jsonResult } from '@dfs/plugin-server/mcp'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { effectHandoff } from '../../shared/effect-hand-off.ts'
 import {
@@ -98,14 +99,6 @@ type Content = CallToolResult['content'][number]
 
 function object(properties: Record<string, object>, required: string[] = []) {
   return { type: 'object' as const, properties, required, additionalProperties: false }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
-}
-
-function json(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
 }
 
 function text(value: string): Content {
@@ -305,7 +298,7 @@ function demoLink(draft: EffectDraftDetail, threadId: string | null) {
 
 function getDraft(draft: EffectDraftDetail, context: EffectCallContext) {
   const { state } = draft
-  return json({
+  return jsonResult({
     id: draft.id,
     kind: draft.kind === 'new' ? say().k41 : say().k40(draft.base),
     link: effectLink(draft.id),
@@ -364,11 +357,11 @@ async function readStored(
   if (file.kind === 'image') {
     const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' }[extensionOf(file.path)]
     const image = await media.agentImage(file.hash, type ?? 'image/other', file.size)
-    if (!image) return json({ ...head, note: say().k36 })
+    if (!image) return jsonResult({ ...head, note: say().k36 })
     const picture: Content = { type: 'image', data: image.bytes.toString('base64'), mimeType: image.mimeType }
     return { content: [text(JSON.stringify(head)), picture] }
   }
-  return json({
+  return jsonResult({
     ...head,
     note: where === say().k35 ? say().k34 : say().k33,
   })
@@ -392,7 +385,7 @@ function writeFile(deps: EffectToolDeps, draft: EffectDraftDetail, fields: Recor
   const result = library.writeFile(draft.id, file)
   if (!result.ok) return errorResult(result.error)
   deps.effects.draftBench(draft.id)
-  return json({ ok: true, path: file.path, size: file.size, files: result.value.state.files.map(fileBrief) })
+  return jsonResult({ ok: true, path: file.path, size: file.size, files: result.value.state.files.map(fileBrief) })
 }
 
 async function grabFrames(deps: EffectToolDeps, draft: EffectDraftDetail, fields: Record<string, unknown>) {
@@ -554,7 +547,7 @@ function listEffects(deps: EffectToolDeps) {
     summary: effect.summary,
     ...(effect.unbuildable ? { demo: say().k11 } : {}),
   }))
-  return json({ effects, note: effects.length ? REFERENCE_SKILL_NOTE() : say().k10 })
+  return jsonResult({ effects, note: effects.length ? REFERENCE_SKILL_NOTE() : say().k10 })
 }
 
 function pickEvenly<T>(items: readonly T[], wanted: number) {
@@ -638,7 +631,7 @@ export async function callEffectTool(
     const result = deps.effects.library.removeFile(draft.id, typeof fields.path === 'string' ? fields.path.trim() : '')
     if (!result.ok) return errorResult(result.error)
     deps.effects.draftBench(draft.id)
-    return json({ ok: true, files: result.value.state.files.map(fileBrief) })
+    return jsonResult({ ok: true, files: result.value.state.files.map(fileBrief) })
   }
   if (name === UPDATE_EFFECT_DRAFT) {
     const change = {
@@ -652,7 +645,7 @@ export async function callEffectTool(
     if (!result.ok) return errorResult(result.error)
     deps.effects.draftBench(draft.id)
     const { state } = result.value
-    return json({
+    return jsonResult({
       ok: true,
       name: state.name,
       duration: state.duration,

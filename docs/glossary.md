@@ -264,6 +264,7 @@
 | Pi | pi | 开源的终端助手 pi（pi coding agent），用负责人在 pi 里自己登录的各家模型；工作台启动 `pi --mode rpc`，经它的 RPC（每行一个 JSON）会话，用工作台自己的扩展接插件的工具和批准 |
 | 本机 Codex 登录 | local Codex sign-in | 本机官方 Codex 管理的 ChatGPT 登录，工作台只经 app-server 查询状态，不经手凭据。与工作台自己的 ChatGPT 共享套餐和 API key 分开（0127） |
 | 原生会话 | native thread | 助手自身记录上下文的会话。工作台会话不变，Codex 拒绝输入后可在下一次明确发送时换新（0162） |
+| 对话的当前项目 | bound project | 一个 Codex 原生对话此刻用的 DFS 项目：面板显示它，工具只改它。和授权分开，几个对话可以用同一个（`codex_bindings`，`decisions/0081`） |
 | 状态库 | state database | Codex 自己的 sqlite（会话索引、回填进度和租约等）；工作台的放在数据目录的 `codex-state/`，不和官方 CLI、桌面版共用（0163、`decisions/0061`） |
 | 回填 | backfill | Codex 的状态库缺了、换了版本或坏了时，从会话记录重建它；做完才回应 `initialize` |
 | 准备中 | preparing | 助手起来以前要先整理本机数据（如 Codex 回填），能用但要等；不算失败（0163） |
@@ -309,8 +310,6 @@
 | 中文 | 英文 | 含义 |
 |---|---|---|
 | 联调实例 | development instance | 与日常工作台分开运行、用于验证开发改动的一份工作台 |
-| 联调来源 | development source | 本机明确选定的只读共享目录和专用公钥，只给独立联调实例提供已构建文件 |
-| 开发客户端 | development client | 独立的桌面客户端，连接各台联调实例，在本机选定联调来源后能换用已验证的本机界面（0214） |
 | 操作端（发起端） | initiating console | 用户提交任务的工作台。浏览器是访问入口，使用所访问工作台的身份 |
 | 助手端 | agent host | 运行选定助手、保留其登录和会话的工作台 |
 | 项目端 | project host | 即项目所在机。操作端、助手端和项目端可重合 |
@@ -328,7 +327,7 @@
 | 本机工作台 | local console | 选中数据目录里的工作台，窗口、命令行、浏览器共用一个服务和同一个工作台身份（0216） |
 | 桌面程序 | desktop app | 同一个安装包带窗口、命令行和本机工作台，旧配对另开连接窗口（0128、0216） |
 | 常驻服务 | resident server | 不带界面、由 `dfs-console` 管起停的工作台服务（`DFS_CONSOLE_SERVICE=1`）：浏览器打开用，崩了有限次重起，日志里不打印配对码；按平台由系统的用户级服务管理（Linux 是 systemd 的用户级单元，Windows 和 macOS 是看护进程加用户登录项）；分普通模式和常驻模式（0191、0197、0198、0199） |
-| 服务包 | server package | 常驻服务的安装包，每个平台一个（Linux 是 `dfs-console-server-<版本>+<构建>-linux-x64.tar.zst`，自用版或发布版；Windows 是发布版的安装程序 `…-win32-x64-setup.exe`，换版用的 `…-win32-x64.tar.zst` 装进试用包；macOS 是发布版的 zip，里面一个 `DFS Console Server.app`，换版用 `…-darwin-arm64.tar.zst`）：带 Node 24、工作台、五个插件和 `dfs-console` 命令（0191、0197、0198、0199） |
+| 服务包 | server package | 常驻服务的安装包，每个平台一个（Linux 是 `dfs-console-server-<版本>+<构建>-linux-x64.tar.zst`，自用版或发布版；Windows 是发布版的安装程序 `…-win32-x64-setup.exe`，另出归档 `…-win32-x64.tar.zst`；macOS 是发布版的 zip，里面一个 `DFS Console Server.app`，另出归档 `…-darwin-arm64.tar.zst`）：带 Node 24、工作台、五个插件和 `dfs-console` 命令（0191、0197、0198、0199） |
 | 普通模式 | on-demand mode | 常驻服务不设开机或登录后自动起：`dfs-console start` 起、`stop` 停（Linux 上单元在、不启用）（0197） |
 | 常驻模式 | resident mode | 常驻服务设了自动起：`dfs-console install` 打开、`uninstall` 关掉，只改自启，不动程序、数据和配置；Linux 上单元启用，开了 linger 开机就起，没开登录后起；Windows 上是用户的登录项，登录 Windows 后起；macOS 上是 LaunchAgent，登录后起（0197、0198、0199） |
 | 本机服务 | local service | 设置页维护组里的一节，只在这台电脑上打开（`isHostRequest`）、工作台能管理本机服务时才有：在跑、模式、版本，停止（有活先问做完再停还是马上停）和登录后自启开关；别的设备打开没有这一节，接口回 403（0201） |
@@ -339,7 +338,6 @@
 | 启动器 | launcher | Windows 服务包开始菜单那项和登录项指向的程序：一份把 PE 子系统改成窗口程序的 `node.exe` 加 `launch.cjs`，不随版本变；起服务、配对、开浏览器，出错弹框（0198）。macOS 上是 `DFS Console Server.app`，先把包里的版本装进安装目录再起（0199） |
 | 指向文件 | version pointer file | Windows 服务包安装目录里的 `current`、`previous`：一行版本目录名，代替别的平台上的符号链接（0198） |
 | 自用通道 | personal channel | 常驻主机收新版的本机目录（默认 `~/.local/share/dfs-console-channel/`）：自用签名密钥签的 `server-v1.json` 加服务包，`pnpm publish:server` 往里放（0194） |
-| 试用包 | trial package（`.dfs-trial`） | 负责人用桌面版的签名钥匙把发布版服务包签成的一个文件：试用清单 `trial-v1.json` 加包，发给朋友，`dfs-console update --from` 换上；和公开清单、自用通道的清单互不认（0200） |
 | 换版 | server update（`update-switch.json`） | 常驻主机从自用通道换上新版的一整套：上维护锁、拍库的快照、停旧版、换 `current`、核验新版；每步记进事务文件，断了能续上（0194） |
 | 维护锁 | maintenance lock | 换版时或 `dfs-console stop --wait` 等活做完时暂停写入：新的写请求回 503 `maintenance`，页面上写"主机更新中"或"主机要停了"，进行中的写请求做完才往下（0194、0197） |
 | 恢复模式 | recovery mode | 新版核验没过、库又已经变了时停在这里：主机只回恢复页，写哪个库、备份在哪、日志在哪、怎么手动恢复；不开库、不拿快照盖库（0194） |
@@ -518,8 +516,9 @@
 | 配对 | pairing | 用一次性链接让一台设备（本机浏览器、手机、另一台电脑）换到访问工作台的登录 |
 | 配对码 | pairing code | 配对链接里的一次性码，换到登录就作废；和登录不同，它会出现在链接和终端里 |
 | Codex 入口 | Codex plugin（目录 `codex-plugin`） | 装进 Codex 的本机插件，从 ChatGPT 桌面端的侧栏打开工作台（0232） |
-| Codex 面板 | Codex panel（`codex-panel`） | Codex 侧栏和对话旁直接显示的项目内容：分镜、素材、时间线和出片（0232、0241） |
-| 引用到对话 | quote（`Selected`） | 把面板里选中的分镜、片段、时刻、素材或成片附到 Codex 的下一条消息，只带 ID、版本、名字和时间（0241） |
+| Codex 面板 | Codex panel（`codex-panel`） | Codex 侧栏和对话旁的 DFS 页面，顶部切换素材库、风格库、选题、分镜表、镜头表和剪辑（0232、0241） |
+| 插件页转接 | page bridge（`page-bridge`） | 让插件自己的页面在 Codex 面板里运行，请求经宿主转给插件，只放行列出的接口（0241） |
+| 引用到对话 | quote（`Selected`） | 把面板里选中的分镜、镜头、动效、素材、风格、片段、时刻或成片附到 Codex 的下一条消息，只带 ID、版本、名字和时间（0241） |
 | Codex 对话授权 | Codex access（`codex_access`） | 用户允许一个 Codex 对话使用一个项目，带权限（只看、能改、能出片）和是否包括整个素材库，随时能收回（0240） |
 | Codex 改动 | Codex change（`codex_changes`） | Codex 对话的一次成功写入，有自己的 ID，能单独撤销（0240） |
 | 按需启动 | on demand | Codex 第一次真正用到时启动本机服务，不开窗口，空闲后自己退出（0242） |

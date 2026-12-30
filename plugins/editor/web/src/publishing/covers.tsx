@@ -17,7 +17,7 @@ const ASPECT: Record<CoverRatio, string> = {
   '4:3': 'aspect-[4/3]',
   '16:9': 'aspect-video',
 }
-const COLUMN: Record<CoverRatio, string> = { '3:4': 'w-48', '4:3': 'w-64', '16:9': 'w-80' }
+const COLUMN: Record<CoverRatio, string> = { '3:4': 'max-w-48', '4:3': 'max-w-64', '16:9': 'max-w-80' }
 
 function CoverDialog({ src, title, onClose }: { src: string | null; title: string; onClose: () => void }) {
   const copy = useCopy(publishingCopy)
@@ -101,8 +101,17 @@ function CoverColumn({
     void api.change({ type: 'delete-cover', id: chosen.id })
   }
   return (
-    <div className={cn('flex max-w-full flex-col gap-2', COLUMN[ratio])} data-testid="cover-column" data-ratio={ratio}>
-      <div className="flex h-6 items-center justify-between gap-2">
+    <div
+      className={cn(
+        'flex min-w-0 w-full flex-col gap-2',
+        COLUMN[ratio],
+        chosen &&
+          '@[18rem]/covers:@max-[27rem]/covers:grid @[18rem]/covers:@max-[27rem]/covers:max-w-none @[18rem]/covers:@max-[27rem]/covers:grid-cols-[36%_1fr]',
+      )}
+      data-testid="cover-column"
+      data-ratio={ratio}
+    >
+      <div className="col-span-full flex min-h-7 items-center justify-between gap-2">
         <h3 className="font-medium text-muted-foreground text-xs">{ratio}</h3>
         <UploadButton busy={busy} onFile={(file) => void upload(file)} />
       </div>
@@ -112,7 +121,7 @@ function CoverColumn({
             type="button"
             onClick={() => setLarge(true)}
             aria-label={copy.enlarge(ratio)}
-            className="cursor-zoom-in overflow-hidden rounded-xl border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full self-start cursor-zoom-in overflow-hidden rounded-xl border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <img
               src={coverUrl(view.renderId, chosen.id)}
@@ -120,54 +129,56 @@ function CoverColumn({
               className={cn('block w-full object-cover', ASPECT[ratio])}
             />
           </button>
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              variant="outline"
-              size="xs"
-              render={
-                <a
-                  href={coverUrl(view.renderId, chosen.id)}
-                  download={`${name}_cover_${ratio.replace(':', 'x')}.png`}
-                />
-              }
-            >
-              <Download />
-              {copy.download}
-            </Button>
-            <Button variant="outline" size="xs" disabled={!embedded} onClick={() => onRevise(chosen)}>
-              <Send />
-              {copy.revise}
-            </Button>
-            <Button variant={confirm.armed ? 'destructive' : 'ghost'} size="xs" onClick={remove}>
-              <Trash2 />
-              {confirm.armed ? confirm.label(copy.remove) : copy.remove}
-            </Button>
-          </div>
-          <p className="text-muted-foreground text-xs">
-            {copy.version(index)} · {copy.sources[chosen.source]}
-            {chosen.note ? ` · ${chosen.note}` : ''}
-          </p>
-          {otherMaster ? <p className="text-warning-foreground text-xs">{copy.otherMaster}</p> : null}
-          {covers.length > 1 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {covers.map((cover, at) => (
-                <button
-                  key={cover.id}
-                  type="button"
-                  aria-label={copy.pickVersion(ratio, at + 1)}
-                  aria-pressed={cover === chosen}
-                  onClick={() => void api.change({ type: 'select-cover', id: cover.id })}
-                  className={cn(
-                    'h-12 overflow-hidden rounded-md border outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    ASPECT[ratio],
-                    cover === chosen && 'ring-2 ring-primary',
-                  )}
-                >
-                  <img src={coverUrl(view.renderId, cover.id)} alt="" className="size-full object-cover" />
-                </button>
-              ))}
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                variant="outline"
+                size="xs"
+                render={
+                  <a
+                    href={coverUrl(view.renderId, chosen.id)}
+                    download={`${name}_cover_${ratio.replace(':', 'x')}.png`}
+                  />
+                }
+              >
+                <Download />
+                {copy.download}
+              </Button>
+              <Button variant="outline" size="xs" disabled={!embedded} onClick={() => onRevise(chosen)}>
+                <Send />
+                {copy.revise}
+              </Button>
+              <Button variant={confirm.armed ? 'destructive' : 'ghost'} size="xs" onClick={remove}>
+                <Trash2 />
+                {confirm.armed ? confirm.label(copy.remove) : copy.remove}
+              </Button>
             </div>
-          ) : null}
+            <p className="break-words text-muted-foreground text-xs">
+              {copy.version(index)} · {copy.sources[chosen.source]}
+              {chosen.note ? ` · ${chosen.note}` : ''}
+            </p>
+            {otherMaster ? <p className="text-warning-foreground text-xs">{copy.otherMaster}</p> : null}
+            {covers.length > 1 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {covers.map((cover, at) => (
+                  <button
+                    key={cover.id}
+                    type="button"
+                    aria-label={copy.pickVersion(ratio, at + 1)}
+                    aria-pressed={cover === chosen}
+                    onClick={() => void api.change({ type: 'select-cover', id: cover.id })}
+                    className={cn(
+                      'h-12 overflow-hidden rounded-md border outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      ASPECT[ratio],
+                      cover === chosen && 'ring-2 ring-primary',
+                    )}
+                  >
+                    <img src={coverUrl(view.renderId, cover.id)} alt="" className="size-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <CoverDialog
             src={large ? coverUrl(view.renderId, chosen.id) : null}
             title={`${ratio} · ${copy.version(index)}`}
@@ -200,10 +211,12 @@ export function Covers({
   onRevise: (cover: Cover) => void
 }) {
   return (
-    <div className="flex flex-wrap items-start gap-4">
-      {view.ratios.map((ratio) => (
-        <CoverColumn key={ratio} ratio={ratio} view={view} api={api} name={name} onRevise={onRevise} />
-      ))}
+    <div className="@container/covers">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] items-start gap-4">
+        {view.ratios.map((ratio) => (
+          <CoverColumn key={ratio} ratio={ratio} view={view} api={api} name={name} onRevise={onRevise} />
+        ))}
+      </div>
     </div>
   )
 }

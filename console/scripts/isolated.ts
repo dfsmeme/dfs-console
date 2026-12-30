@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { callControl } from '../server/control-socket.ts'
-import { processAlive, readDataDirLock } from '../server/data-dir-lock.ts'
+import { activeLock, readDataDirLock } from '../server/data-dir-lock.ts'
 import { pairingUrl } from '../server/pairing-links.ts'
 import { environment, type Instance, instances, lock, repo, runDir, sourceVersion } from './isolated-data.ts'
 
@@ -26,8 +26,7 @@ async function running(item: Instance) {
 }
 
 function checkStopped(item: Instance) {
-  const holder = readDataDirLock(item.data)
-  if (holder && processAlive(holder.pid)) throw new Error(`${item.name}: data directory still in use`)
+  if (activeLock(item.data)) throw new Error(`${item.name}: data directory still in use`)
 }
 
 async function stop(item: Instance) {

@@ -39,6 +39,13 @@ html {
   background: color-mix(in srgb, var(--foreground) 38%, transparent);
   pointer-events: none;
 }
+
+.shot-row[data-focused] .board-row-actions [data-testid="row-menu"] {
+  opacity: 1;
+}
+:is([data-mode="list"], [data-mode="compact"]) .shot-row[data-focused] {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
 .shot-mark .board-row-actions {
   margin-inline-start: -5px;
 }
@@ -90,6 +97,10 @@ html {
   flex-direction: row;
   align-items: center;
   gap: 6px;
+
+  &[data-starts] .motion-meta {
+    max-width: 55%;
+  }
 }
 .shot-row:not([data-full]) .shot-effect {
   max-width: 9rem;
@@ -222,6 +233,9 @@ html {
 }
 
 @container (width < 700px) {
+  .panel-start {
+    padding-inline: 8px;
+  }
   .shot-columns,
   [data-mode="compact"] .shot-columns {
     grid-template-columns: 62px var(--frame-row) minmax(0, 1fr) 44px;
@@ -261,6 +275,53 @@ html {
   }
   [data-mode="compact"] .shot-row {
     row-gap: 0;
+  }
+}
+
+@container (width < 470px) {
+  [data-mode="compact"] .shot-row {
+    --frame-row: var(--frame-compact);
+    row-gap: 4px;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-row {
+    grid-template-columns: min(var(--frame-row), 35%) minmax(0, 1fr) auto;
+    grid-template-rows: auto auto 1fr;
+  }
+  [data-mode="compact"] .shot-head > :nth-child(2) {
+    display: none;
+  }
+  [data-mode="compact"] .shot-head {
+    grid-template-columns: auto 1fr auto;
+  }
+  [data-mode="list"] .shot-head {
+    grid-template-columns: auto auto 1fr auto;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-mark {
+    grid-column: 1 / 3;
+    grid-row: 1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .board-row-actions {
+    margin-inline-start: auto;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-seconds {
+    grid-column: 3;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-frame {
+    grid-row: 2 / 4;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) :is(.shot-voice, .shot-motions) {
+    grid-column: 2 / -1;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-motions {
+    grid-row: 3;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-row[data-segment]::after {
+    inset-inline-start: 2px;
+    inset-block: 6px;
   }
 }
 

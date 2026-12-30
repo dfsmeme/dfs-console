@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,20 +31,13 @@ import { canonicalDir, desktopExecutable, type LocalConsole, localChoices } from
 import { readRecord } from '@dfs/updater/check-record'
 import { CheckFailure } from '@dfs/updater/errors'
 import { fileFetch } from '@dfs/updater/file-fetch'
-import { DEFAULT_SERVER_EDITION, serverSource, TRIAL_MANIFEST_FILE } from '@dfs/updater/server-manifest'
-import { extractTar } from '@dfs/updater/tar'
+import { DEFAULT_SERVER_EDITION, serverSource } from '@dfs/updater/server-manifest'
 import { fetchRelease } from '@dfs/updater/updater'
 import { wakeOnDemand } from '../codex-plugin/background.ts'
 import { WORKBENCH_ACTION, type WorkbenchState } from '../codex-plugin/control.ts'
-import {
-  installPlugin,
-  openCodex,
-  PLUGIN_VERSION_ENV,
-  type PluginCommand,
-  pluginPackage,
-  removePlugin,
-} from '../codex-plugin/install.ts'
+import { installPlugin, openCodex, removePlugin } from '../codex-plugin/install.ts'
 import { controlLink, serveWorkbench } from '../codex-plugin/mcp.ts'
+import { PLUGIN_VERSION_ENV, type PluginCommand, pluginPackage } from '../codex-plugin/package.ts'
 import { pluginStatus } from '../codex-plugin/status.ts'
 import { controlBackend } from '../codex-plugin/tool-module.ts'
 import { type ControlTarget, callControl, controlTarget } from '../control-socket.ts'
@@ -52,7 +45,15 @@ import { codexPluginCopy } from '../copy/codex-plugin.ts'
 import { mainCopy } from '../copy/main.ts'
 import { serverUpdateCopy } from '../copy/server-update.ts'
 import { serviceCopy } from '../copy/service.ts'
-import { blockedStart, lockState, processAlive, readDataDirLock, uncertainLockMessage } from '../data-dir-lock.ts'
+import {
+  activeLock,
+  blockedStart,
+  lockState,
+  processAlive,
+  readDataDirLock,
+  uncertainLockMessage,
+} from '../data-dir-lock.ts'
+import { loginPathRefresher } from '../login-path.ts'
 import { readAutoUpdate, writeAutoUpdate } from '../server-update/auto-update.ts'
 import { layoutOf, packageKeys, type ServerLayout } from '../server-update/layout.ts'
 import { RECOVERY_HEADER } from '../server-update/recovery-tag.ts'
@@ -63,7 +64,6 @@ import { isOpen, needsHandoff, readSwitch } from '../server-update/switch-record
 import {
   BusyError,
   bootResume,
-  ConfirmNeeded,
   HandoffError,
   leaveRecovery,
   pruneVersions,
@@ -74,9 +74,9 @@ import {
 } from '../server-update/switcher.ts'
 import { canStartForUpdate, takeLock } from '../server-update/update-lock.ts'
 import { spawnResumer } from '../server-update/watch.ts'
-import { activeLock, desktopVersion, startDesktop, workspace } from './desktop-instance.ts'
+import { desktopVersion, startDesktop, workspace } from './desktop-instance.ts'
 import { desktopLoginItem } from './desktop-login.ts'
-import { BUSY_EXIT, CONFIRM_EXIT, HANDOFF_EXIT } from './exit-codes.ts'
+import { BUSY_EXIT, HANDOFF_EXIT } from './exit-codes.ts'
 import {
   type InstallRecord,
   installedPrefixOf,
@@ -369,8 +369,8 @@ async function uninstall(argv: string[]) {
 type Holder = NonNullable<ReturnType<typeof readDataDirLock>>
 
 async function holderOf(instance: Instance): Promise<{ holder: Holder | null; ours: boolean }> {
-  const holder = readDataDirLock(instance.dataDir)
-  if (!holder || !processAlive(holder.pid)) return { holder: null, ours: false }
+  const holder = activeLock(instance.dataDir)
+  if (!holder) return { holder: null, ours: false }
   const pid = await unitPidOf(instance.manager, instance.unit)
   return { holder, ours: pid > 0 && holder.kind === 'service' && holder.port === instance.port && holder.pid === pid }
 }
@@ -608,8 +608,7 @@ async function pair(argv: string[]) {
     log(reply.value.text)
     return
   }
-  const holder = readDataDirLock(dataDir)
-  if (reply.reason === 'failed' || (holder && processAlive(holder.pid))) fail(copy.noControl(reply.message))
+  if (reply.reason === 'failed' || activeLock(dataDir)) fail(copy.noControl(reply.message))
   fail(copy.notRunning(dataDir))
 }
 
@@ -635,8 +634,8 @@ async function status(argv: string[]) {
   }
   log(copy.statusData(record.dataDir))
   log(copy.statusPort(record.port))
-  const holder = readDataDirLock(record.dataDir)
-  log(holder && processAlive(holder.pid) ? copy.statusHolder(holder.pid, holder.command) : copy.statusNoHolder)
+  const holder = activeLock(record.dataDir)
+  log(holder ? copy.statusHolder(holder.pid, holder.command) : copy.statusNoHolder)
   const layout = layoutOf(prefix, currentDir(prefix))
   const instance = instanceOf(prefix, record)
   instance.manager = statusManager(instance.manager)
@@ -654,7 +653,7 @@ async function status(argv: string[]) {
   log(own && ours ? copy.statusRunning(own.pid) : (lockProblem(record.dataDir) ?? copy.statusStopped))
   log(copy.statusMode(enabled))
   log(copy.statusUnit(instance.unit, state))
-  if (layout) log(layout.edition === DEFAULT_SERVER_EDITION ? autoLine(layout) : updateCopy().trialOnly)
+  if (layout) log(layout.edition === DEFAULT_SERVER_EDITION ? autoLine(layout) : updateCopy().noChannel)
   if (own && ours) {
     await printAddresses(instance)
     const info = await workspace(record.dataDir)
@@ -837,11 +836,11 @@ async function update(argv: string[]) {
       from: { type: 'string' },
     },
   })
+  if (values.from !== undefined) fail(updateCopy().trialGone)
   const layout = updateLayout(values.prefix)
-  if (values.from !== undefined) return updateFrom(layout, resolve(values.from), values.confirm)
   if (values.boot) return bootHook(layout)
   const repair = values.resume || values['leave-recovery']
-  if (!repair && layout.edition !== DEFAULT_SERVER_EDITION) fail(updateCopy().trialOnly)
+  if (!repair && layout.edition !== DEFAULT_SERVER_EDITION) fail(updateCopy().noChannel)
   if (values.auto !== undefined || values.hour !== undefined) return setAuto(layout, values.auto, values.hour)
   if (values.check) return checkOnly(layout)
   const ticket = process.env[RESUME_TICKET]
@@ -881,44 +880,6 @@ async function update(argv: string[]) {
     throw error
   }
   lock.release()
-}
-
-const TRIAL_DIR = /^trial-[0-9a-f]{8}$/
-const TRIAL_PACKAGE = /^packages\/[A-Za-z0-9][A-Za-z0-9._+-]*$/
-
-async function updateFrom(layout: ServerLayout, file: string, confirm: boolean) {
-  if (!existsSync(file)) fail(updateCopy().noTrial(file))
-  if (!packageKeys(layout.packageRoot).length) fail(updateCopy().noKeys)
-  process.on('SIGHUP', () => {})
-  const lock = takeLock(layout.lockFile, { layout })
-  if (!lock.ok) rejectLock(layout, lock.reason)
-  const dir = join(layout.stateDir, `trial-${randomBytes(4).toString('hex')}`)
-  const deps = switchDeps(layout, lock.owns)
-  for (const name of readdirSync(layout.stateDir))
-    if (TRIAL_DIR.test(name)) rmSync(join(layout.stateDir, name), { recursive: true, force: true })
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    try {
-      extractTar(file, dir, (name) => name === TRIAL_MANIFEST_FILE || TRIAL_PACKAGE.test(name))
-    } catch {
-      throw new SwitchError(updateCopy().badTrial(file))
-    }
-    if (!existsSync(join(dir, TRIAL_MANIFEST_FILE))) throw new SwitchError(updateCopy().badTrial(file))
-    const updater = createServerUpdater(layout, { trialDir: dir })
-    deps.log(updateCopy().fromTrial(file))
-    await runSwitch(deps, { confirm, prepared: () => prepareWith(updater) })
-  } catch (error) {
-    if (error instanceof SwitchError) logToFile(layout, error.message)
-    lock.release()
-    rmSync(dir, { recursive: true, force: true })
-    if (error instanceof ConfirmNeeded) {
-      console.error(error.message)
-      process.exit(CONFIRM_EXIT)
-    }
-    throw error
-  }
-  lock.release()
-  rmSync(dir, { recursive: true, force: true })
 }
 
 function windowsPrefix(argv: string[]) {
@@ -980,11 +941,10 @@ async function teardown(argv: string[]) {
 async function launchService(argv: string[]) {
   const { values } = parseArgs({
     args: argv,
-    options: { prefix: { type: 'string' }, login: { type: 'boolean', default: false }, trial: { type: 'string' } },
+    options: { prefix: { type: 'string' }, login: { type: 'boolean', default: false } },
   })
   const prefix = supervisedPrefix(values.prefix)
-  const args = values.trial ? ['--trial', values.trial] : values.login ? ['--login'] : []
-  process.exit(await runLauncher({ prefix, argv: args }))
+  process.exit(await runLauncher({ prefix, argv: values.login ? ['--login'] : [] }))
 }
 
 async function superviseService(argv: string[]) {
@@ -1085,7 +1045,7 @@ function codexTarget(data: string | undefined) {
   )
 }
 
-const CODEX_ACTIONS = ['install', 'refresh', 'remove', 'status', 'background-on', 'background-off', 'mcp']
+const CODEX_ACTIONS = ['install', 'replace', 'refresh', 'remove', 'status', 'background-on', 'background-off', 'mcp']
 
 function serveCodex(target: LocalConsole, command: string, args: string[], env: Record<string, string>) {
   const { dataDir, prefix, port } = target
@@ -1167,25 +1127,36 @@ async function codex(argv: string[]) {
   const status = () => pluginStatus(dataDir, plugin, () => openCodex(dataDir))
   if (action === 'background-on' || action === 'background-off')
     setBackgroundAllowed(dataDir, action === 'background-on')
-  if (action === 'install' || action === 'remove' || (action === 'refresh' && (await status()).state === 'outdated')) {
+  const installs = action === 'install' || action === 'replace'
+  let backup: string | null = null
+  if (installs || action === 'remove' || (action === 'refresh' && (await status()).state === 'outdated')) {
     const found = await openCodex(dataDir)
     if (!found) fail(text.noCodex)
-    if (action === 'remove') await removePlugin(dir, found.run)
+    if (action === 'remove') backup = await removePlugin(dir, found.run)
     else {
-      await installPlugin(dir, plugin, found.run)
-      setCodexPluginLanguage(dataDir, ambientLanguage())
+      const result = await installPlugin(dir, plugin, found.run, { replace: action === 'replace' })
+      if (result.done) {
+        backup = result.backup
+        setCodexPluginLanguage(dataDir, ambientLanguage())
+      } else if (!values.json && installs) {
+        const { edited } = await status()
+        fail(edited.length ? text.edited(edited.join('\n')) : text.newer)
+      }
     }
   }
-  if (!values.json && action === 'install') return log(text.installed)
+  if (!values.json && backup) log(text.backedUp(backup))
+  if (!values.json && installs) return log(text.installed)
   if (!values.json && action === 'remove') return log(text.removed)
   const current: CodexPluginStatus = {
     ...(await status()),
     ...(await serviceOf(target)),
+    backup,
     background: backgroundAllowed(dataDir),
   }
   if (values.json) return log(JSON.stringify(current))
   if (current.codex) log(`Codex ${current.codex.version ?? ''}`)
   log(`${text.title} ${current.version ?? ''} · ${text.status[current.state]}`)
+  if (current.edited.length) log(text.edited(current.edited.join('\n')))
   if (current.problem) log(current.problem)
   log(text.background(current.background))
 }
@@ -1280,6 +1251,7 @@ async function desktopCommand(argv: string[]) {
     await startAs(dataDir, onDemand, () => startInstance(managed))
     if (!(await callControl(controlTarget(managed.dataDir), '/ping')).ok) await waitReady(managed)
   } else {
+    if (process.platform === 'darwin' && env.DFS_CONSOLE_LOGIN) await loginPathRefresher(process.env)()
     await startAs(dataDir, onDemand, async () => {
       port = (await startDesktop(target)).port
     })

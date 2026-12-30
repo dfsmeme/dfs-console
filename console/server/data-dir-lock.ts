@@ -7,11 +7,12 @@ import {
   describeDataDirLock,
   LOCKED_EXIT_CODE,
 } from '@dfs/contracts/desktop'
-import { acquireDataDirLock, guardIssue, lockState, readDataDirLock } from '@dfs/updater/data-lock'
+import { acquireDataDirLock, activeLock, guardIssue, lockState } from '@dfs/updater/data-lock'
 import { mainCopy } from './copy/main.ts'
 
 export {
   acquireDataDirLock,
+  activeLock,
   type HeldLock,
   type LockResult,
   lockState,
@@ -28,7 +29,7 @@ export function uncertainLockMessage(dataDir: string) {
 export function blockedStart(dataDir: string) {
   const state = lockState(dataDir)
   if (state === 'free' || state === 'interrupted') return null
-  const holder = readDataDirLock(dataDir)
+  const holder = activeLock(dataDir)
   if (state === 'active' && holder) return describeDataDirLock(holder, dataDir)
   return uncertainLockMessage(dataDir)
 }

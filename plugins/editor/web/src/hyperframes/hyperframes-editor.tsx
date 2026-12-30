@@ -20,7 +20,6 @@ import { EditorBody, useEditorLayout } from '@/editor/editor-body'
 import { EditorHeader } from '@/editor/editor-header'
 import { useFrameStore } from '@/editor/frame-store'
 import type { HeaderHint } from '@/editor/header-actions'
-import { MomentNote } from '@/editor/moment-note'
 import { type PlaybackRange, usePlayback } from '@/editor/playback'
 import {
   FullscreenBar,
@@ -30,6 +29,7 @@ import {
   usePreviewFullscreen,
 } from '@/editor/preview-fullscreen'
 import { PREVIEW_MENU, PreviewMenu } from '@/editor/preview-menu'
+import { PreviewNotes, usePreviewNotes } from '@/editor/preview-notes'
 import { ReviewSource } from '@/editor/review-source'
 import { SidePanel, type SideTab, useSideView } from '@/editor/side-panel'
 import { StatusIndicator } from '@/editor/status-indicator'
@@ -59,17 +59,15 @@ import {
 import { useRenderAction } from '@/renders/render-button'
 import { useFileJump } from '@/solo/use-file-jump'
 import { type ClipMenuDeps, PanelClipMenu } from '@/timeline/clip-menu'
-import { ClipNote } from '@/timeline/clip-note'
 import { DeskBar } from '@/timeline/desk-bar'
 import { DeskFinder } from '@/timeline/desk-finder'
-import { MotionNote } from '@/timeline/motion-note'
 import { motionLabelMarks } from '@/timeline/motions'
-import { momentAt, type RulerSegment } from '@/timeline/panels'
+import { momentAt } from '@/timeline/panels'
 import type { PathOf } from '@/timeline/references'
 import { SelectionEmpty, SelectionPanel } from '@/timeline/selection-panel'
 import { Timeline } from '@/timeline/timeline'
 import type { TimelineTool } from '@/timeline/timeline-tools'
-import { isDefaultKind, type TimelineItem, type Track } from '@/timeline/tracks'
+import { isDefaultKind, type Track } from '@/timeline/tracks'
 import { useClipSelection } from '@/timeline/use-clip-selection'
 import { useNarration } from '@/timeline/use-narration'
 import { usePanelSpans, useRulerRows } from '@/timeline/use-panels'
@@ -202,8 +200,6 @@ export function HyperframesEditor({
     layered &&
     (timelineView === 'layers' ||
       (timelineView === null && (edit.state.phase === 'broken' || edit.state.doc.layers.length > 0)))
-  const [clipNoting, setClipNoting] = useState(false)
-  const [motionNote, setMotionNote] = useState<RulerSegment | null>(null)
   const [pickAt, setPickAt] = useState<PickAt | null>(null)
   const media = useFrameMedia(versions, initialOriginal, reload)
   const { bridge, noteTimeline } = media
@@ -293,11 +289,7 @@ export function HyperframesEditor({
   )
   useEffect(() => {
     if (noting) pausePlayer()
-    if (noting || picking) {
-      setClipNoting(false)
-      setMotionNote(null)
-    }
-  }, [noting, picking, pausePlayer])
+  }, [noting, pausePlayer])
   const initialMuted = useRef(muted)
   const rangeRef = useRef(range)
   rangeRef.current = range
@@ -403,33 +395,8 @@ export function HyperframesEditor({
     select,
     reveal: revealJumpNote,
   })
-  useEffect(() => {
-    if (!selected || selected.item.kind === 'image') setClipNoting(false)
-  }, [selected])
-  const clipNote = useCallback(
-    (item: TimelineItem, open: boolean) => {
-      if (open) {
-        selectFromMenu({ kind: 'reference', item })
-        setPicking(false)
-        setNoting(false)
-        setMotionNote(null)
-      }
-      setClipNoting(open)
-    },
-    [selectFromMenu, setPicking, setNoting],
-  )
-  const noteSegment = useCallback(
-    (segment: RulerSegment) => {
-      if (!segment.motion) return
-      setPicking(false)
-      setNoting(false)
-      setClipNoting(false)
-      seek(segment.from)
-      setMotionNote(segment)
-    },
-    [seek, setPicking, setNoting],
-  )
-  const assistant = useCallback((item: TimelineItem) => clipNote(item, true), [clipNote])
+  const notes = usePreviewNotes({ picking, noting, setPicking, setNoting, selected, selectFromMenu, seek })
+  const { assistant } = notes
   const clipMenu = useMemo<ClipMenuDeps>(
     () => ({
       project: mediaProject,
@@ -472,7 +439,7 @@ export function HyperframesEditor({
     pathOf: framePathOf,
     selected,
     panelOpen,
-    busy: picking || noting || clipNoting || motionNote !== null,
+    busy: notes.busy,
     showAll,
     loopRange,
     onShowAll: setShowAll,
@@ -585,8 +552,8 @@ export function HyperframesEditor({
           onSelect={select}
           onSeek={seek}
           onPausePlayer={pausePlayer}
-          clipNoteOpen={clipNoting}
-          onClipNote={clipNote}
+          clipNoteOpen={notes.clipOpen}
+          onClipNote={notes.noteClip}
         />
       ) : (
         <SelectionEmpty note={fileJumpNote} />
@@ -783,38 +750,19 @@ export function HyperframesEditor({
               onMoment={() => setNoting(true)}
               onToggle={toggle}
             />
-            {noting && timeline ? (
-              <MomentNote
-                store={store}
-                composition={picker.composition}
-                momentAt={momentOf}
-                still={picker.still}
-                onClose={() => setNoting(false)}
-              />
-            ) : null}
-            {clipNoting && selected && selected.item.kind !== 'image' ? (
-              <ClipNote
-                composition={picker.composition}
-                project={mediaProject}
-                item={selected.item}
-                tracks={lanes}
-                panels={panels}
-                fps={fps}
-                pathOf={framePathOf}
-                onClose={() => setClipNoting(false)}
-              />
-            ) : null}
-            {motionNote?.motion && timeline ? (
-              <MotionNote
-                key={motionNote.key}
-                motion={motionNote.motion}
-                frame={motionNote.from}
-                composition={picker.composition}
-                momentAt={momentOf}
-                still={picker.still}
-                onClose={() => setMotionNote(null)}
-              />
-            ) : null}
+            <PreviewNotes
+              notes={notes}
+              ready={timeline !== null}
+              store={store}
+              composition={picker.composition}
+              momentAt={momentOf}
+              still={picker.still}
+              project={mediaProject}
+              tracks={lanes}
+              panels={panels}
+              fps={fps}
+              pathOf={framePathOf}
+            />
           </div>
         }
         transport={
@@ -872,7 +820,7 @@ export function HyperframesEditor({
               onScrubStart={onScrubStart}
               onScrubEnd={onScrubEnd}
               onPlaySegment={playSegment}
-              onNoteSegment={noteSegment}
+              onNoteSegment={notes.noteMotion}
               onSelect={select}
               onMenuSelect={selectFromMenu}
               revealSelected={layout.sheetOpen}

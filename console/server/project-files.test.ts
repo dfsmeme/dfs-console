@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_MODEL_TRAITS, type LocatedFile } from '../shared/api.ts'
 import { byteRange, findBySuffix, locateProjectFile } from './project-files.ts'
-import { addProject, makeVideoRepo, pairCookie, startTestConsole, tempDir, writeText } from './testing.ts'
+import { startTestConsole } from './test-console.ts'
+import { addProject, makeVideoRepo, pairCookie, tempDir, writeText } from './testing.ts'
 
 let scratch: ReturnType<typeof tempDir>
 let repo: string

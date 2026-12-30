@@ -1,18 +1,17 @@
 "use client";
 
-import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useEffectEvent } from "react";
+import { type ComponentProps, type ReactElement, useEffect, useEffectEvent } from "react";
 import { cn } from "../../../lib/utils";
 import {
   ScrollAreaPrimitive,
   ScrollBar,
 } from "../scroll-area";
-import { ChatJumpToLatestButton } from "./chat-jump-to-latest-button";
 import type { ChatScrollController } from "./hooks/use-chat-scroll";
 
 export type ChatConversationProps = ComponentProps<"div"> & {
+  /** dfs: The caller renders the jump control in its header so text stays selectable. */
   scroll: ChatScrollController;
   label: string;
-  jumpLabel: ReactNode;
   contentClassName?: string;
   /** "off" when the caller announces arrivals itself, e.g. so paged-in history isn't read out. */
   live?: "polite" | "off";
@@ -23,7 +22,6 @@ export type ChatConversationProps = ComponentProps<"div"> & {
 export function ChatConversation({
   scroll,
   label,
-  jumpLabel,
   contentClassName,
   children,
   live,
@@ -73,19 +71,6 @@ export function ChatConversation({
             {children}
           </ScrollAreaPrimitive.Content>
         </ScrollAreaPrimitive.Viewport>
-        {/* dfs: Keep the viewport before a stable sibling as the scrollbar and jump button appear. */}
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center pb-3 empty:hidden",
-            fade && "bg-linear-to-t from-background from-45% to-transparent pt-8",
-          )}
-        >
-          {scroll.showJump && (
-            <ChatJumpToLatestButton onClick={scroll.scrollToLatest}>
-              {jumpLabel}
-            </ChatJumpToLatestButton>
-          )}
-        </div>
         <ScrollBar orientation="vertical" />
         <ScrollBar orientation="horizontal" />
         <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />

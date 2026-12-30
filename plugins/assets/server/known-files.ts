@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises'
-import { type Database, transaction } from './db.ts'
+import { transaction } from '@dfs/plugin-server/database'
+import type { Database } from './db.ts'
 import type { AssetRecord, Library } from './library.ts'
 import { type FileIdentity, identity } from './open-file.ts'
 import type { StorageGate } from './storage.ts'

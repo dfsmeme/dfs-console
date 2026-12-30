@@ -49,7 +49,7 @@ function ComposerCard({
       onRemove={onRemove}
       removeTitle={copy.removeCard}
       thumbnails={stacked ? 'open' : 'always'}
-      className="bg-muted/50"
+      className="bg-muted/80"
       bodyClassName="max-h-[min(12rem,30vh)]"
     />
   )
@@ -267,7 +267,7 @@ export function ComposerCards({
   }, [count])
 
   return (
-    <div className="flex cursor-auto flex-col gap-1.5 px-2.5 pt-2.5" data-composer-cards data-composer-select>
+    <div className="flex cursor-auto flex-col gap-1.5 px-2 pt-2" data-composer-cards data-composer-select>
       {notes.map((note) => (
         <p
           key={note.text}

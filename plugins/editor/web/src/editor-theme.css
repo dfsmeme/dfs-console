@@ -1,20 +1,20 @@
 @custom-variant sm {
-  &:where(:root[data-view-layout="desktop"], :root[data-view-layout="desktop"] *) {
+  &:where(:root[data-layout="desktop"], :root[data-layout="desktop"] *) {
     @slot;
   }
   @media (width >= 48rem) {
-    &:where(:root:not([data-view-layout]), :root:not([data-view-layout]) *) {
+    &:where(:root:not([data-layout]), :root:not([data-layout]) *) {
       @slot;
     }
   }
 }
 
 @custom-variant max-sm {
-  &:where(:root[data-view-layout="mobile"], :root[data-view-layout="mobile"] *) {
+  &:where(:root[data-layout="mobile"], :root[data-layout="mobile"] *) {
     @slot;
   }
   @media (width < 48rem) {
-    &:where(:root:not([data-view-layout]), :root:not([data-view-layout]) *) {
+    &:where(:root:not([data-layout]), :root:not([data-layout]) *) {
       @slot;
     }
   }

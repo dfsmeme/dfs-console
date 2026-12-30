@@ -15,10 +15,10 @@
 | `pnpm build` | 类型检查后用 Vite 打包 web 到 `dist/`，平常打开的界面就是它（自用版）。Codex 面板另打到 `dist/codex/`，只重打它用 `pnpm exec vite build -c vite.codex.config.ts` |
 | `pnpm build:release` | 打发布版到 `dist-release/`：界面 `web/`，服务打成一个 `server.js`（esbuild，依赖不打进去）；查一遍包里没有用订阅的代码，有就失败 |
 | `pnpm start:release` | 跑打好的发布版（`node dist-release/server.js`），环境变量同 `pnpm dev` |
-| `pnpm build:main` | 从 main 装到本人桌面时用的自用版（0071），目录同 `build:personal`，Claude 登录限制同发布版。用 `vitest run --mode main` 验证 |
+| `pnpm build:main` | 从 main 装到本人桌面时用的自用版（0071），目录同 `build:personal`，Claude 登录限制同发布版。只验它用 `pnpm test:edition main` |
 | `pnpm build:personal` | 打自用版的服务 `dist-personal/server.js`（界面照旧是 `dist/`），桌面程序的自用版用它 |
 | `pnpm start:personal` | 跑打好的自用版服务 |
-| `pnpm test` | 跑 `server/` 和 `web/src/` 下的 vitest 测试（界面只测纯逻辑），自用版、发布版各跑一遍（`vitest run --mode release` 是发布版）。测试库关掉 SQLite 的落盘同步（`scripts/test-setup.ts`），产品照常落盘 |
+| `pnpm test` | 跑 `server/` 和 `web/src/` 下的 vitest 测试（界面只测纯逻辑），先按自用版跑全套，再用 `pnpm test:edition` 按发布版和 main 版各跑一遍受版本影响的。哪些受影响由 vitest 按上一次实际加载的模块判断：加载过读打包变量或 `MODE` 的文件就跑，没有记录的也跑，不用登记名单。`test:edition` 用的是上一次的记录，改过引用后单独跑它之前先跑一遍 `pnpm exec vitest run`。测试库关掉 SQLite 的落盘同步（`scripts/test-setup.ts`），产品照常落盘 |
 
 ## 自用版和发布版
 
@@ -168,7 +168,7 @@ server/climbs/         爬坡（`docs/specs/console.md` 的"爬坡"）：循环�
 server/titles/         工作台自己起对话的标题（`docs/specs/console.md` 的"起标题"）：挑哪家、最便宜的模型（cheapest.ts），提示词和读回的标题（prompt.ts，提示词的中英两份在 agent-text/titles/），超时、同一个对话只起一个、日志（titler.ts），新建时起、第一轮结束后再起、重新起标题、不盖负责人的（thread-titles.ts）；临时会话是 `agents/codex.ts` 和 `agents/antigravity.ts` 的 `oneShot`
 server/checkpoints/    检查点：影子仓库（shadow-repo.ts）、一轮里谁改的（recorder.ts）、撤销的三方合并和写回（undo.ts）
 server/agents/         适配器：交给助手的 skill 和认不了时的索引（skills.ts）、Claude（Agent SDK；模型的默认推理强度表在 claude-models.ts）、Codex（app-server 的 stdio 客户端，codex-rpc.ts 也是 agy 的 JSON-RPC 客户端）、Antigravity（`agy acp` 的 ACP 适配器 antigravity.ts，消息和批准的映射 antigravity-mapping.ts，连接和缓存身份 antigravity-runtime.ts）、Pi（`pi --mode rpc` 的适配器 pi.ts，JSONL 通道 pi-rpc.ts，映射 pi-mapping.ts，挂给 pi 的扩展 pi-extension.ts）、权限模式表、消息映射；会话配置（session-config.ts）、启动参数拆词（cli-args.ts）、状态和启用（registry.ts）、安装方式和最新版本（maintenance.ts）、立即更新（updates.ts）
-server/testing.ts      测试用的工具：临时目录、假工程、测试仓库的 git 命令、测试用的工作台
+server/testing.ts      测试用的工具：临时目录、假工程、测试仓库的 git 命令、假助手。测试用的工作台在 test-console.ts，用到的测试直接静态引用它：不从 testing.ts 转出，否则用到这些工具的测试都算受版本影响；也不在用例里动态加载，加载整套服务的时间会算进用例和钩子的时限
 server/test-fixtures/  测试插件 echo-plugin（声明了一项马上生效、一项重启后生效的设置；也记下收到的存储配置和工作台的事件、能调 `/host/projects` 和别的插件；删除工程时回会删的、留着的，按环境变量回不能删、没删掉的，记下是不是以只清理的方式起的；地址带 `card` 时是一张测试用的插件卡片：报高度、能加一行、能请工作台换页，`call-host` 能代调 `/host/` 的任意接口）和它的全局版 echo-global（声明了存储，同一个 server.ts）、录下来的 tailscale 输出、录下来的助手消息（agents/，路径换成 /work/video；Pi 的是真 pi 接一个本机的脚本模型录的，`message_update` 去掉了每块都带的整条消息，系统提示和历史不留）
 shared/api.ts          接口的类型，server 和 web 共用
 shared/items.ts        项目内容和书签的接口类型、条数上限

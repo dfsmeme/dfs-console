@@ -1,6 +1,7 @@
 import { Button } from '@dfs/ui/components/ui/button'
 import { ChatBubble } from '@dfs/ui/components/ui/chat/chat-bubble'
 import { ChatConversation } from '@dfs/ui/components/ui/chat/chat-conversation'
+import { ChatJumpToLatestButton } from '@dfs/ui/components/ui/chat/chat-jump-to-latest-button'
 import { ChatTypingIndicator } from '@dfs/ui/components/ui/chat/chat-typing-indicator'
 import { useChatScroll } from '@dfs/ui/components/ui/chat/hooks/use-chat-scroll'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
@@ -257,7 +258,7 @@ export function MiniChat({
       ref={root}
       data-mini-chat
       data-open={open}
-      className="pointer-events-none flex size-full max-w-160 flex-col justify-end text-xs"
+      className="@container/conversation pointer-events-none flex size-full max-w-160 flex-col justify-end text-xs"
     >
       {mounted ? (
         <section
@@ -275,6 +276,9 @@ export function MiniChat({
         >
           <header className="flex h-9 shrink-0 items-center gap-2 border-b ps-3 pe-1.5">
             <h2 className="min-w-0 flex-1 truncate font-medium text-foreground">{copy.recent}</h2>
+            {scroll.showJump ? (
+              <ChatJumpToLatestButton onClick={scroll.scrollToLatest}>{copy.jumpLatest}</ChatJumpToLatestButton>
+            ) : null}
             {awayFromTop ? (
               <Button
                 variant="ghost"
@@ -302,7 +306,6 @@ export function MiniChat({
               },
             }}
             label={copy.miniMessages}
-            jumpLabel={copy.jumpLatest}
             live="off"
             className="flex-initial"
             contentClassName="flex flex-col gap-2.5 px-3 pt-3 pb-3"

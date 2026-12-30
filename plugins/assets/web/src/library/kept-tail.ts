@@ -19,7 +19,13 @@ export function splitTail(text: string, tail = TAIL_WIDTH, from = SPLIT_FROM): [
     width += next
     at -= 1
   }
-  return [chars.slice(0, at).join(''), chars.slice(at).join('')]
+  const end = chars.slice(at).join('')
+  const boundary = end.search(/[ _-](?=[^ ._-]+\.[^.]+$)/u)
+  if (tail === TAIL_WIDTH && boundary > 0 && !/[ _-]$/u.test(chars[at - 1] ?? '')) {
+    const suffix = end.slice(boundary + 1)
+    return [text.slice(0, -suffix.length), suffix]
+  }
+  return [chars.slice(0, at).join(''), end]
 }
 
 export function splitFolderName(name: string) {

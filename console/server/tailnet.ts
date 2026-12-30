@@ -2,9 +2,11 @@ import { isDeepStrictEqual } from 'node:util'
 import { copyOf, withDetail } from '@dfs/contracts'
 import { tailnetCopy } from './copy/tailnet.ts'
 import type { Database } from './db.ts'
+import { httpsPort, type localPorts } from './serve-ports.ts'
 import {
   inspectTailscale,
   removeTailscaleServe,
+  SERVE_PORT,
   setupTailscaleServe,
   spawnTailscale,
   TailscaleCommandError,
@@ -12,7 +14,6 @@ import {
   type TailscaleResult,
   type TailscaleRunner,
   type UnserveOutcome,
-  unserveCommand,
 } from './tailscale.ts'
 
 export type TailnetProblem = TailscaleProblem | 'failed' | 'not-published' | 'still-served'
@@ -21,7 +22,7 @@ export type TailnetState =
   | { kind: 'off' }
   | { kind: 'busy'; enabling: boolean }
   | { kind: 'on'; url: string }
-  | { kind: 'problem'; reason: TailnetProblem; message: string }
+  | { kind: 'problem'; reason: TailnetProblem; message: string; suggestion?: number }
 
 export function refuseTailscale(): TailscaleRunner {
   return async () => {
@@ -31,7 +32,28 @@ export function refuseTailscale(): TailscaleRunner {
 
 export type ServeMark = 'published' | 'removing' | 'checking'
 
+interface PortState {
+  port: number
+  pending: number | null
+}
+
+export function savedPorts(db: Database): PortState {
+  const row = db.prepare("SELECT value FROM preferences WHERE key='tailnetPorts'").get() as
+    | { value: string }
+    | undefined
+  if (!row) return { port: SERVE_PORT, pending: null }
+  const { port, pending } = JSON.parse(row.value)
+  if (
+    !httpsPort.safeParse(port).success ||
+    !(pending === null || (httpsPort.safeParse(pending).success && pending !== port))
+  )
+    throw new Error(copyOf(tailnetCopy).invalid)
+  return { port, pending }
+}
+
 export interface ServeMarkStore {
+  ports?: () => PortState
+  savePorts?: (state: PortState) => void
   read(): ServeMark | null
   write(mark: ServeMark | null): void
 }
@@ -41,6 +63,13 @@ const SERVE_MARKS: readonly unknown[] = ['published', 'removing', 'checking'] sa
 
 export function serveMarkStore(db: Database): ServeMarkStore {
   return {
+    ports: () => savedPorts(db),
+    savePorts: (state) =>
+      db
+        .prepare(
+          "INSERT INTO preferences (key,value) VALUES ('tailnetPorts',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .run(JSON.stringify(state)),
     read: () => {
       const row = db.prepare('SELECT value FROM preferences WHERE key = ?').get(SERVE_MARK_KEY) as
         | { value: string }
@@ -59,6 +88,7 @@ export function serveMarkStore(db: Database): ServeMarkStore {
 
 export interface TailnetOptions {
   run: TailscaleRunner
+  ports?: typeof localPorts
   localPort: number
   allowed?: boolean
   marks?: ServeMarkStore
@@ -75,6 +105,7 @@ export class Tailnet {
   readonly #options: TailnetOptions
   readonly #listeners = new Set<(state: TailnetState) => void>()
   #state: TailnetState = { kind: 'off' }
+  #ports: PortState
   #desired = false
   #applied: boolean | null = false
   #mark: ServeMark | null
@@ -88,11 +119,88 @@ export class Tailnet {
 
   constructor(options: TailnetOptions) {
     this.#options = options
+    this.#ports = options.marks?.ports?.() ?? { port: SERVE_PORT, pending: null }
     this.#mark = options.marks?.read() ?? null
   }
 
   get state() {
     return this.#state
+  }
+
+  get portInfo() {
+    const { port, pending } = this.#ports
+    return {
+      port,
+      locked: this.#options.allowed === false,
+      suggestion: this.#state.kind === 'problem' ? this.#state.suggestion : undefined,
+      warning: pending ? copyOf(tailnetCopy).pending(pending) : undefined,
+    }
+  }
+
+  #save(port: number, pending: number | null) {
+    this.#options.marks?.savePorts?.({ port, pending })
+    this.#ports = { port, pending }
+  }
+
+  async #cleanup() {
+    const { port, pending } = this.#ports
+    if (pending === null) return
+    if ((await removeTailscaleServe({ ...this.#options, port: pending })) === 'gone') {
+      this.#save(port, null)
+      this.#set(this.#state)
+    }
+  }
+
+  async changePort(port: number, expected: number) {
+    const copy = copyOf(tailnetCopy)
+    if (!httpsPort.safeParse(port).success) return { error: copy.invalid }
+    if (this.#options.allowed === false) return { error: copy.envOff }
+    if (this.#draining || expected !== this.#ports.port || this.#removing) return { error: copy.changed }
+    let result: { error?: string; suggestion?: number } = {}
+    this.#draining = this.#drainLater(async () => {
+      try {
+        result = await this.#switchPort(port, expected)
+      } catch {
+        result = { error: copy.failed }
+      }
+    })
+    await this.#draining
+    return result
+  }
+
+  async #switchPort(port: number, expected: number) {
+    const copy = copyOf(tailnetCopy)
+    await this.#cleanup()
+    if (this.#ports.pending) return { error: copy.pending(this.#ports.pending) }
+    if (this.#removing) return { error: copy.changed }
+    if (!this.#desired) {
+      this.#save(port, null)
+      this.#set(this.#state)
+      return {}
+    }
+    const next = await setupTailscaleServe(
+      {
+        ...this.#options,
+        port,
+        beforeWrite: () => {
+          if (port !== expected) this.#save(expected, port)
+        },
+      },
+      () => this.#desired,
+    )
+    if (!next.ok || !next.published || !this.#desired) {
+      await this.#cleanup()
+      this.#checkWanted = true
+      return next.ok ? { error: copy.changed } : { error: next.message, suggestion: next.suggestion }
+    }
+    const retire = port !== expected && this.#mark === 'published'
+    this.#save(port, retire ? expected : null)
+    this.#remember('published')
+    this.#serveWhenReady = false
+    this.#applied = true
+    this.#set(tailnetStateOf(next))
+    await this.#cleanup()
+    return {}
   }
 
   onChange(listener: (state: TailnetState) => void) {
@@ -111,7 +219,7 @@ export class Tailnet {
       this.#applied = null
     }
     if (this.#options.allowed === false) {
-      if (this.#removing) this.#set(stillServed(copyOf(tailnetCopy).removeEnvOff))
+      if (this.#removing) this.#set(stillServed(copyOf(tailnetCopy).removeEnvOff, this.#ports.port))
       return Promise.resolve()
     }
     this.#applyWanted = true
@@ -123,7 +231,7 @@ export class Tailnet {
   }
 
   get #watching() {
-    return this.#desired || this.#removing
+    return this.#desired || this.#removing || this.#ports.pending !== null
   }
 
   #remember(mark: ServeMark | null) {
@@ -158,10 +266,11 @@ export class Tailnet {
     return this.#draining
   }
 
-  async #drainLater() {
+  async #drainLater(change?: () => Promise<void>) {
     clearTimeout(this.#timer)
     await null
     try {
+      if (change) await change()
       await this.#drain()
     } finally {
       this.#draining = null
@@ -182,6 +291,7 @@ export class Tailnet {
       const checking = this.#checkWanted && this.#watching
       this.#applyWanted = false
       this.#checkWanted = false
+      if (this.#ports.pending) await this.#cleanup()
       if (switching) await this.#switch(this.#desired)
       else if (checking) await this.#recheck()
     }
@@ -211,13 +321,16 @@ export class Tailnet {
     } catch (error) {
       const copy = copyOf(tailnetCopy)
       const detail = (error as Error).message
-      if (!target) return stillServed(withDetail(copy.removeUnreadable, detail))
+      if (!target) return stillServed(withDetail(copy.removeUnreadable, detail), this.#ports.port)
       return { kind: 'problem', reason: 'failed', message: withDetail(copy.failed, detail) }
     }
   }
 
   async #publish(): Promise<TailnetState> {
-    const result = await setupTailscaleServe(this.#options, () => this.#serveWhenReady)
+    const result = await setupTailscaleServe(
+      { ...this.#options, port: this.#ports.port },
+      () => this.#desired && this.#serveWhenReady,
+    )
     if (result.ok || result.problem === 'port-occupied') {
       this.#serveWhenReady = false
       if (this.#desired) this.#remember(result.ok && result.published ? 'published' : null)
@@ -226,12 +339,12 @@ export class Tailnet {
   }
 
   async #unpublish(): Promise<TailnetState> {
-    const outcome = await removeTailscaleServe(this.#options)
+    const outcome = await removeTailscaleServe({ ...this.#options, port: this.#ports.port })
     if (outcome === 'gone' || (outcome === 'missing' && this.#mark === 'checking')) {
       this.#remember(null)
       return { kind: 'off' }
     }
-    return stillServed(removalReason(outcome))
+    return stillServed(removalReason(outcome), this.#ports.port)
   }
 }
 
@@ -245,12 +358,12 @@ function removalReason(outcome: Exclude<UnserveOutcome, 'gone'>) {
     case 'unreadable':
       return copy.removeUnreadable
     case 'failed':
-      return copy.removeFailed(unserveCommand().join(' '))
+      return copy.removeFailed
   }
 }
 
-function stillServed(reason: string): TailnetState {
-  return { kind: 'problem', reason: 'still-served', message: copyOf(tailnetCopy).stillServed(reason) }
+function stillServed(reason: string, port: number): TailnetState {
+  return { kind: 'problem', reason: 'still-served', message: copyOf(tailnetCopy).stillServed(reason, port) }
 }
 
 export function watchAddresses(
@@ -271,12 +384,13 @@ export function watchAddresses(
 
 export function tailnetStateOf(result: TailscaleResult | undefined): TailnetState {
   if (!result) return { kind: 'off' }
-  if (!result.ok) return { kind: 'problem', reason: result.problem, message: result.message }
+  if (!result.ok)
+    return { kind: 'problem', reason: result.problem, message: result.message, suggestion: result.suggestion }
   if (!result.published) return { kind: 'problem', reason: 'not-published', message: copyOf(tailnetCopy).notPublished }
   return { kind: 'on', url: result.url }
 }
 
-export async function readTailnet(enabled: boolean, localPort: number): Promise<TailnetState> {
+export async function readTailnet(enabled: boolean, localPort: number, port = SERVE_PORT): Promise<TailnetState> {
   if (!enabled) return { kind: 'off' }
-  return tailnetStateOf(await inspectTailscale({ run: spawnTailscale(), localPort }))
+  return tailnetStateOf(await inspectTailscale({ run: spawnTailscale(), localPort, port }))
 }

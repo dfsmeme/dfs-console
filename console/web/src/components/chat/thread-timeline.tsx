@@ -212,7 +212,7 @@ function OutputBlock({ text, label }: { text: string; label?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {label ? <span className="text-muted-foreground">{label}</span> : null}
-      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs text-muted-foreground leading-relaxed">
+      <pre className="max-h-[min(16rem,28dvh)] overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md bg-foreground/5 px-2.5 py-2 font-mono text-foreground/85 text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {text}
       </pre>
     </div>
@@ -560,7 +560,7 @@ function UserMessage({
               pick={card.pick}
               omittedImages={card.omittedImages}
               wrapTitle
-              className="rounded-xl"
+              className="bg-background/60"
             />
           ))}
           {words ? (
@@ -747,7 +747,7 @@ const ItemView = memo(function ItemView({
           trailing={<ApprovalMark approval={approval} />}
           after={approvalAfter}
         >
-          <div className="rounded-lg border bg-muted px-2.5 py-2 text-xs">
+          <div className="rounded-md bg-foreground/5 px-2.5 py-2 text-xs">
             <ShellCommandBlock command={command} />
           </div>
           <OutputBlock text={item.output} />
@@ -1220,7 +1220,7 @@ function MemberView({ member }: { member: WorkMember }) {
 
 function WorkMembers({ members, merge = false }: { members: readonly WorkMember[]; merge?: boolean }) {
   return (
-    <div className="ms-2.5 flex min-w-0 flex-col border-s ps-1.5">
+    <div className="flex min-w-0 flex-col ps-2 @min-[28rem]/messages:ms-2.5 @min-[28rem]/messages:border-s">
       {merge
         ? mergeToolRuns(members, countedMemberItem).map((segment) =>
             segment.kind === 'step' ? (
@@ -1300,7 +1300,7 @@ function rowSpacing(row: TimelineRow, next: TimelineRow | undefined) {
   const group = rowGroup(row)
   const nextGroup = rowGroup(next)
   if (nextGroup === 'user') return group === 'user' ? 'pb-3' : 'pb-8 @max-[28rem]/messages:pb-6'
-  if (group === 'user') return 'pb-4'
+  if (group === 'user') return 'pb-4 @max-[28rem]/messages:pb-3'
   if (group === 'work') return nextGroup === 'work' ? undefined : 'pb-3'
   if (group === 'fold') return 'pb-1.5'
   return nextGroup === 'work' ? 'pb-2' : 'pb-3'
@@ -1368,7 +1368,7 @@ export const ThreadTimeline = memo(function ThreadTimeline(props: TimelineProps)
           data-entry-key={row.kind === 'entry' ? row.key : undefined}
           className={cn(
             row.kind === 'fold' && 'group/row',
-            inProcess(row) && 'ms-1.5 border-s ps-3.5',
+            inProcess(row) && 'border-s ps-2 @min-[28rem]/messages:ms-1.5 @min-[28rem]/messages:ps-3.5',
             rowSpacing(row, rows[start + offset + 1]),
           )}
         >

@@ -73,7 +73,7 @@ function track(tailnet: Tailnet) {
 }
 
 const SERVE = 'serve --bg --https=443 http://127.0.0.1:9010'
-const UNSERVE = 'serve --https=443 off'
+const UNSERVE = 'serve --https=443 --set-path=/ off'
 
 describe('打开远程访问', () => {
   it('443 空着时配上 serve，得到地址', async () => {
@@ -81,7 +81,15 @@ describe('打开远程访问', () => {
     const tailnet = new Tailnet({ run: fake.run, localPort: 9010 })
     const states = track(tailnet)
     await tailnet.apply(true)
-    expect(fake.calls).toEqual(['status --json', 'serve status --json', SERVE])
+    expect(fake.calls).toEqual([
+      'status --json',
+      'serve status --json',
+      'status --json',
+      'serve status --json',
+      SERVE,
+      'status --json',
+      'serve status --json',
+    ])
     expect(states).toEqual(['busy', 'on'])
     expect(tailnet.state).toEqual({ kind: 'on', url: 'https://studio.example-tailnet.ts.net/' })
   })
@@ -102,7 +110,7 @@ describe('打开远程访问', () => {
     expect(state.kind).toBe('problem')
     const message = state.kind === 'problem' ? state.message : ''
     expect(message).toContain('tailscale up')
-    expect(message).toContain('在设置中关闭再开启远程访问')
+    expect(message).toContain('在“地址和设备”中重试')
     fake.state.status = fixture('status-running')
     await tailnet.apply(true)
     expect(tailnet.state.kind).toBe('on')
@@ -130,7 +138,13 @@ describe('关掉远程访问', () => {
     await tailnet.apply(true)
     fake.calls.length = 0
     await tailnet.apply(false)
-    expect(fake.calls).toEqual(['status --json', 'serve status --json', UNSERVE])
+    expect(fake.calls).toEqual([
+      'status --json',
+      'serve status --json',
+      'serve status --json',
+      UNSERVE,
+      'serve status --json',
+    ])
     expect(tailnet.state.kind).toBe('off')
   })
 
@@ -153,14 +167,14 @@ describe('关掉远程访问', () => {
     expect(tailnet.state.kind).toBe('off')
   })
 
-  it('撤不掉时写明手动执行的命令', async () => {
+  it('撤不掉时只给查看状态的命令', async () => {
     const fake = fakeTailscale({ serve: 'serve-ours', offFails: true })
     const tailnet = new Tailnet({ run: fake.run, localPort: 9010 })
     await tailnet.apply(true)
     await tailnet.apply(false)
     expect(tailnet.state).toMatchObject({
       kind: 'problem',
-      message: expect.stringMatching(/远程访问已关闭.*尚未确认 443 端口转发已撤销.*tailscale serve --https=443 off/),
+      message: expect.stringMatching(/远程访问已关闭.*尚未确认 443 端口转发已撤销.*tailscale serve status/),
     })
   })
 
@@ -336,7 +350,7 @@ describe('开着时自己复查', () => {
     const off = tailnet.apply(false)
     await vi.advanceTimersByTimeAsync(SETTLE_MS)
     await off
-    expect(fake.calls.at(-1)).toBe(UNSERVE)
+    expect(fake.calls.slice(-2)).toEqual([UNSERVE, 'serve status --json'])
     expect(tailnet.state.kind).toBe('off')
   })
 
@@ -464,7 +478,7 @@ describe('断开时关掉远程访问', () => {
     const { fake, tailnet } = await offWhileDown((state) => {
       state.serve = 'oops'
     })
-    expect(message(tailnet)).toContain('无法读取转发配置')
+    expect(message(tailnet)).toContain('无法确认转发配置')
     await reconnect()
     expect(fake.calls).not.toContain(UNSERVE)
     fake.state.serve = fixture('serve-ours')
@@ -484,11 +498,16 @@ describe('断开时关掉远程访问', () => {
     expect(tailnet.state).toEqual({ kind: 'off' })
   })
 
-  it('MagicDNS 或 HTTPS 证书没开也撤得掉', async () => {
+  it('缺少 MagicDNS 时等主机名恢复后再撤，证书关闭不影响撤销', async () => {
     for (const status of ['status-no-magicdns', 'status-no-https']) {
       const { fake, tailnet } = await offWhileDown((state) => {
         state.status = fixture(status)
       })
+      if (status === 'status-no-magicdns') {
+        expect(fake.state.serve).not.toBe('null')
+        fake.state.status = fixture('status-running')
+        await reconnect()
+      }
       expect(fake.state.serve).toBe('null')
       expect(tailnet.state).toEqual({ kind: 'off' })
     }

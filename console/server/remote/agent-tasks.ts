@@ -318,10 +318,9 @@ export class AgentTasks {
         (host && links.link(host.granteeId)?.gone.signal !== project)
       )
         throw problem('changed')
-      const result = this.#history.confirm(pending, target.projectId, digest)
+      const result = this.#history.confirm(pending, target.projectId)
       return this.#current(target, id, pending.grant, project) ? result : false
     } catch (error) {
-      this.#history.discard(digest)
       this.#historyAccess(peer, target, operator, binding)
       throw error
     }

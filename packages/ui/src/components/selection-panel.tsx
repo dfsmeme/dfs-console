@@ -22,11 +22,13 @@ export interface SelectionActions {
 function PickedRows<T extends Selectable>({
   items,
   nameOf,
+  renderName,
   thumb,
   onRemove,
 }: {
   items: readonly T[]
   nameOf: (item: T) => string
+  renderName?: (item: T) => ReactNode
   thumb: (item: T) => ReactNode
   onRemove: (item: T) => void
 }) {
@@ -47,7 +49,7 @@ function PickedRows<T extends Selectable>({
         <li key={item.id} className="flex h-12 min-w-0 items-center gap-2.5" data-picked={item.id}>
           <span className="h-8 w-14 shrink-0 overflow-hidden rounded-md border bg-muted">{thumb(item)}</span>
           <span className="min-w-0 flex-1 truncate text-sm" title={nameOf(item)}>
-            {nameOf(item)}
+            {renderName ? renderName(item) : nameOf(item)}
           </span>
           <Button
             variant="ghost"
@@ -67,6 +69,7 @@ function PickedRows<T extends Selectable>({
 export function SelectionPanel<T extends Selectable>({
   items,
   nameOf,
+  renderName,
   thumb,
   onRemove,
   all,
@@ -77,6 +80,7 @@ export function SelectionPanel<T extends Selectable>({
 }: {
   items: readonly T[]
   nameOf: (item: T) => string
+  renderName?: (item: T) => ReactNode
   thumb: (item: T) => ReactNode
   onRemove: (item: T) => void
   all: boolean
@@ -133,7 +137,7 @@ export function SelectionPanel<T extends Selectable>({
       </div>
       <ScrollArea className="min-h-0 flex-1">
         <div className="py-2">
-          <PickedRows items={items} nameOf={nameOf} thumb={thumb} onRemove={onRemove} />
+          <PickedRows items={items} nameOf={nameOf} renderName={renderName} thumb={thumb} onRemove={onRemove} />
         </div>
       </ScrollArea>
     </div>

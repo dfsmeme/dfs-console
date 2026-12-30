@@ -1,4 +1,3 @@
-import { ASSET_KIND_LABELS, copyOf } from '@dfs/contracts'
 import { FavoriteMark, PickMark } from '@dfs/ui/components/card-marks'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Input } from '@dfs/ui/components/ui/input'
@@ -10,7 +9,7 @@ import { cn } from '@dfs/ui/lib/utils'
 import { FileQuestion, Image as ImageIcon, Music, TriangleAlert, Unplug, Video } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } from 'react'
 import { KeptTail } from '@/components/kept-tail'
-import { KindDot } from '@/components/kind-badge'
+import { CompactKind, KindDot } from '@/components/kind-badge'
 import { Waveform } from '@/components/waveform'
 import { assetFileUrl, editAsset, fetchWaveform, requestVisual, smallThumbnailUrl } from '@/lib/api'
 import { formatBytes, formatDate, formatDay, formatDuration, formatPercent, formatResolution } from '@/lib/format'
@@ -138,7 +137,7 @@ export function AssetVisual({
 
 function Overlay({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <Badge size="sm" className={cn('absolute border-transparent bg-black/72 text-white tabular-nums', className)}>
+    <Badge size="sm" className={cn('border-transparent bg-black/72 text-white tabular-nums sm:text-xs', className)}>
       {children}
     </Badge>
   )
@@ -150,7 +149,7 @@ function PreviewBadge({ asset }: { asset: AssetItem }) {
   const { preview, previewProgress } = asset.derived
   if (preview === 'running') {
     return (
-      <Overlay className="top-1.5 left-1.5">
+      <Overlay className="absolute top-1.5 left-1.5">
         <Spinner className="size-3" aria-hidden="true" />
         {copy.previewing}
         {previewProgress === null ? '' : ` ${formatPercent(previewProgress)}`}
@@ -159,7 +158,7 @@ function PreviewBadge({ asset }: { asset: AssetItem }) {
   }
   if (preview === 'failed') {
     return (
-      <Overlay className="top-1.5 left-1.5">
+      <Overlay className="absolute top-1.5 left-1.5">
         <TriangleAlert aria-hidden="true" />
         {copy.previewFailed}
       </Overlay>
@@ -276,19 +275,25 @@ export const AssetCard = memo(function AssetCard({
   const body = (
     <>
       <span
-        className="relative block w-full overflow-hidden rounded-xl border bg-muted transition-[box-shadow,border-color] group-hover:border-ring/40 group-focus-visible:ring-2 group-focus-visible:ring-ring group-data-marked:border-primary/60 group-data-marked:ring-2 group-data-marked:ring-primary/60"
+        className="relative block w-full overflow-hidden rounded-xl border bg-muted transition-[box-shadow,border-color] group-hover:border-ring/40 group-focus-visible:ring-2 group-focus-visible:ring-primary group-data-marked:border-primary/60 group-data-marked:ring-2 group-data-marked:ring-primary/60"
         style={{ height: imageHeight }}
       >
         <AssetVisual asset={asset} className={unavailable ? 'opacity-50' : undefined} />
-        {picking ? <PickMark picked={picked} className="absolute top-2 left-2" /> : <PreviewBadge asset={asset} />}
+        {picking ? (
+          <PickMark picked={picked} className="absolute top-2 left-2" />
+        ) : unavailable ? null : (
+          <PreviewBadge asset={asset} />
+        )}
         {unavailable ? (
-          <Overlay className="top-1.5 right-1.5">
+          <Overlay className="absolute top-1.5 right-1.5">
             <Unplug aria-hidden="true" />
             {copy.missing}
           </Overlay>
         ) : null}
-        {resolution ? <Overlay className="bottom-1.5 left-1.5 font-mono">{resolution}</Overlay> : null}
-        {duration ? <Overlay className="right-1.5 bottom-1.5 font-mono">{duration}</Overlay> : null}
+        <span className="absolute inset-x-1.5 bottom-1.5 flex flex-wrap items-end gap-1">
+          {resolution ? <Overlay>{resolution}</Overlay> : null}
+          {duration ? <Overlay className="ms-auto">{duration}</Overlay> : null}
+        </span>
       </span>
       <span className="flex min-w-0 flex-col gap-0.5 px-0.5 pt-2">
         {renaming ? (
@@ -303,11 +308,11 @@ export const AssetCard = memo(function AssetCard({
             {asset.favorite ? <FavoriteMark /> : null}
           </span>
         )}
-        <span className="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+        <span className="flex h-4 min-w-0 items-center gap-1 text-muted-foreground text-xs">
           {showKind ? (
             <>
               <KindDot kind={asset.kind} />
-              <span className="min-w-0 truncate">{copyOf(ASSET_KIND_LABELS)[asset.kind]}</span>
+              <CompactKind kind={asset.kind} />
               <span aria-hidden="true">·</span>
             </>
           ) : null}
@@ -317,7 +322,7 @@ export const AssetCard = memo(function AssetCard({
           </span>
         </span>
         {renaming ? null : (
-          <span className="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+          <span className="flex h-4 min-w-0 items-center gap-1 text-muted-foreground text-xs">
             {place && (showProject || place.folder) ? (
               <span className="flex min-w-0" data-card-project>
                 <KeptTail parts={place.parts} title={place.title} />

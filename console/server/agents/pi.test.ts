@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest, PermissionMode, ThreadItem } from '../../shared/api.ts'
 import { deferred } from '../deferred.ts'
-import { tempDir, until, writeText } from '../testing.ts'
+import { recordingSink, tempDir, until, writeText } from '../testing.ts'
 import {
   PI_INSTALL_HINT,
   PI_LOGIN_HINT,
@@ -32,7 +32,7 @@ import {
 import { PiChannel, type PiProcess, piLineSplitter } from './pi-rpc.ts'
 import { buildSessionConfig, type SessionConfig } from './session-config.ts'
 import type { AgentSkills } from './skills.ts'
-import type { AgentSink, ApprovalAnswer, ToolImageData, TurnOutcome } from './types.ts'
+import type { ApprovalAnswer } from './types.ts'
 
 type Fields = Record<string, unknown>
 type Env = Record<string, string | undefined>
@@ -183,37 +183,6 @@ function responder(options: { models?: Fields[]; state?: Partial<PiState>; promp
 
 const authReady: PiRun = async (_executable, args) =>
   JSON.stringify({ status: 'ready', provider: args[3], authType: args[3] === 'anthropic' ? 'oauth' : 'api_key' })
-
-function recordingSink(
-  answer: (request: ApprovalRequest) => ApprovalAnswer | Promise<ApprovalAnswer> = () => ({
-    decision: 'accept',
-    feedback: null,
-  }),
-) {
-  const items = new Map<string, ThreadItem>()
-  const order: string[] = []
-  const approvals: { itemId: string | null; request: ApprovalRequest; signal?: AbortSignal }[] = []
-  const outcomes: TurnOutcome[] = []
-  const sessions: string[] = []
-  const images: ToolImageData[] = []
-  const sink: AgentSink = {
-    item: (itemId, item) => {
-      if (!items.has(itemId)) order.push(itemId)
-      items.set(itemId, item)
-    },
-    approval: async (itemId, request, signal) => {
-      approvals.push({ itemId, request, signal })
-      return answer(request)
-    },
-    image: (image) => {
-      images.push(image)
-      return { hash: `h${images.length}`, mimeType: image.mimeType, caption: image.caption }
-    },
-    providerSession: (id) => sessions.push(id),
-    turnEnded: (outcome) => outcomes.push(outcome),
-  }
-  return { sink, items, order, approvals, outcomes, sessions, images }
-}
 
 let bin: ReturnType<typeof tempDir>
 let data: ReturnType<typeof tempDir>

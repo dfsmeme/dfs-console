@@ -22,7 +22,11 @@ export async function saveNotes(entries: ReviewEntry[]) {
     })
     return true
   } catch (error) {
-    toastManager.add({ title: copy.failed, description: String(error), type: 'error' })
+    toastManager.add({
+      title: copy.failed,
+      description: error instanceof Error ? error.message : String(error),
+      type: 'error',
+    })
     return false
   }
 }

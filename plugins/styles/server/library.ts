@@ -10,6 +10,7 @@ import {
   StyleCreate,
   type StyleTier,
 } from '@dfs/contracts'
+import { transaction } from '@dfs/plugin-server/database'
 import {
   type Author,
   CAPTION_LIMIT,
@@ -38,7 +39,7 @@ import { appliedText, isExampleKind, withConflictNote } from '../shared/proposal
 import type { Blobs } from './blobs.ts'
 import { libraryCopy } from './copy/library.ts'
 import { entryLabel, withRestored } from './curation.ts'
-import { type Database, transaction } from './db.ts'
+import type { Database } from './db.ts'
 import { draftBriefOf } from './drafts.ts'
 import { contentTypeOf, coverTypeOf } from './files.ts'
 import {

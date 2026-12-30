@@ -3,6 +3,9 @@ import type { EditLayer } from '@dfs/contracts'
 export const thousandth = (value: number) => Math.round(value * 1000) / 1000
 export const endOf = (layer: Pick<EditLayer, 'start' | 'duration'>) => thousandth(layer.start + layer.duration)
 
+export const lengthOf = (layers: readonly EditLayer[], video: { duration: number } | null | undefined) =>
+  Math.max(video?.duration ?? 0, ...layers.map(endOf), 0.1)
+
 export function lanesOf(layers: readonly EditLayer[]): EditLayer[][] {
   const lanes: { kind: string; layers: EditLayer[] }[] = []
   for (const layer of layers) {

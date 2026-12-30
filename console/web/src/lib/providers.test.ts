@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import type { ProviderStatus, ProvidersResponse, SettingsSnapshot } from '../../../shared/api'
 import { api } from './api'
 import { subscribeConsoleEvents } from './events'
-import { providerPreferences, refreshProviders, useProviders } from './providers'
+import { providerPreferences, refreshProviders, reloadProviders, saveDefaults, useProviders } from './providers'
 import { reloadSettings, useSettings } from './settings'
 
 vi.mock('./api', async (load) => ({ ...(await load<typeof import('./api')>()), api: vi.fn() }))
@@ -84,4 +84,36 @@ it('慢设置快照保留之后的移除，重连加载不回退到更早的请�
   reloadSettings()
   reloadSettings()
   await vi.waitFor(() => expect(useSettings().snapshot).toEqual(snapshot(true)))
+})
+
+it('存默认选择用回应更新，不再取整份；迟到的旧回应和取数都不盖过新的', async () => {
+  const defaults = (model: string) => ({
+    provider: 'codex' as const,
+    permissionMode: 'supervised' as const,
+    models: { codex: model },
+    efforts: {},
+  })
+  const body = (model: string) => ({ provider: 'codex' as const, model, permissionMode: 'supervised' as const })
+  const waiting: ((value: unknown) => void)[] = []
+  vi.mocked(api).mockClear()
+  vi.mocked(api).mockImplementation(() => new Promise((resolve) => waiting.push(resolve)))
+  const load = reloadProviders()
+  const older = saveDefaults(body('a'))
+  const newer = saveDefaults(body('b'))
+  waiting[2]?.(defaults('b'))
+  await newer
+  expect(useProviders().response?.defaults.models.codex).toBe('b')
+  waiting[1]?.(defaults('a'))
+  await older
+  waiting[0]?.({ providers: providers(true, 'v4'), defaults: defaults('old') })
+  await load
+  expect(useProviders().response).toEqual({ providers: providers(true, 'v4'), defaults: defaults('b') })
+  expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
+    '/api/providers',
+    '/api/providers/defaults',
+    '/api/providers/defaults',
+  ])
+  vi.mocked(api).mockRejectedValueOnce(new Error('存不了'))
+  await expect(saveDefaults(body('c'))).rejects.toThrow('存不了')
+  expect(useProviders().response?.defaults).toEqual(defaults('b'))
 })

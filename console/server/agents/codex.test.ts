@@ -10,13 +10,13 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ApprovalRequest, ThreadItem } from '../../shared/api.ts'
 import { openDataDir } from '../db.ts'
 import { deferred } from '../deferred.ts'
 import { EventHub } from '../events.ts'
 import { SecretStore } from '../secrets.ts'
+import { startTestConsole } from '../test-console.ts'
 import { grantedTestProject } from '../test-fixtures/remote-project.ts'
-import { addProject, makeVideoRepo, startTestConsole, tempDir, until, writeText } from '../testing.ts'
+import { addProject, makeVideoRepo, recordingSink, tempDir, until, writeText } from '../testing.ts'
 import { Conversations } from '../threads/conversations.ts'
 import {
   CODEX_INSTALL_HINT,
@@ -53,7 +53,7 @@ import { skillIndexText } from './skills.ts'
 const LINK_NOTE = '关于回复里的链接：这个对话是 /t/thr。'
 
 import { buildSessionConfig, type CodexConfig } from './session-config.ts'
-import type { AgentSink, ApprovalAnswer, SessionContext, ToolImageData, TurnOutcome } from './types.ts'
+import type { AgentSink, ApprovalAnswer, SessionContext, ToolImageData } from './types.ts'
 
 type Fields = Record<string, unknown>
 type Recorded = { notification?: string; request?: string; params: Fields }
@@ -112,24 +112,6 @@ function fakeCodex(respond: (message: Fields) => unknown) {
     return { rpc, exited, kill: () => rpc.close(new Error('process killed')) }
   }
   return { server, spawn }
-}
-
-function recordingSink(answer: () => ApprovalAnswer = () => ({ decision: 'accept', feedback: null })) {
-  const items = new Map<string, ThreadItem>()
-  const approvals: { itemId: string | null; request: ApprovalRequest }[] = []
-  const outcomes: TurnOutcome[] = []
-  const sessions: string[] = []
-  const sink: AgentSink = {
-    item: (itemId, item) => items.set(itemId, item),
-    approval: async (itemId, request) => {
-      approvals.push({ itemId, request })
-      return answer()
-    },
-    image: () => null,
-    providerSession: (id) => sessions.push(id),
-    turnEnded: (outcome) => outcomes.push(outcome),
-  }
-  return { sink, items, approvals, outcomes, sessions }
 }
 
 let bin: ReturnType<typeof tempDir>
@@ -354,6 +336,7 @@ describe('Codex 适配器（录下来的一轮）', () => {
           cwd: '/work/video',
           reason: null,
         },
+        signal: expect.any(AbortSignal),
       },
     ])
     const answer = fake.server.sent.find((message) => message.id === 9000)

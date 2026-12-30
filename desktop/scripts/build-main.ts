@@ -1,6 +1,8 @@
+import { copyFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { build } from 'esbuild'
-import { clientUi, copyUi, desktopDir } from './client-ui.ts'
 
+const desktopDir = join(import.meta.dirname, '..')
 const devShell = process.argv.includes('--dev-shell')
 const shared = {
   define: { 'process.env.DFS_BUILD_DEV_SHELL': JSON.stringify(devShell ? '1' : '0') },
@@ -56,6 +58,14 @@ await build({
   target: 'node24',
   external: ['electron'],
 })
-await build(clientUi('build/shell'))
-copyUi('build/shell')
+await build({
+  ...shared,
+  entryPoints: ['src/ui/app.ts'],
+  outfile: 'build/shell/ui/app.js',
+  platform: 'browser',
+  format: 'iife',
+  target: 'chrome140',
+})
+for (const file of ['index.html', 'app.css'])
+  copyFileSync(join(desktopDir, 'src/ui', file), join(desktopDir, 'build/shell/ui', file))
 console.log('桌面程序的主进程、客户端页面：build/shell/')

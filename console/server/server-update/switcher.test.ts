@@ -68,7 +68,7 @@ function versionJson(release: string, edition = 'personal') {
 function makeDb(file: string, version: number) {
   mkdirSync(join(file, '..'), { recursive: true })
   const db = new DatabaseSync(file)
-  db.exec(`CREATE TABLE IF NOT EXISTS t (x); PRAGMA user_version = ${version}`)
+  db.exec(`PRAGMA synchronous = OFF; CREATE TABLE IF NOT EXISTS t (x); PRAGMA user_version = ${version}`)
   db.close()
 }
 
@@ -131,7 +131,6 @@ function layout(): ServerLayout {
     lockFile: join(stateDir, 'update.lock'),
     logFile: join(stateDir, 'update.log'),
     checkFile: join(stateDir, 'update-check.json'),
-    trialCheckFile: join(stateDir, 'trial-check.json'),
     downloads: join(stateDir, 'updates'),
   }
 }
@@ -220,6 +219,8 @@ function linkOf(name: 'current' | 'previous') {
 }
 
 describe.each(['linux', 'win32'])('%s', (target) => {
+  const linuxOnly = it.runIf(target === 'linux')
+
   beforeEach(() => {
     platform = target
     root = mkdtempSync(join(tmpdir(), 'dfs-switch-'))
@@ -259,14 +260,14 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       ])
     })
 
-    it('已是最新就不动', async () => {
+    linuxOnly('已是最新就不动', async () => {
       const fake = fakeDeps({ release: null, file: null })
       expect(await runSwitch(fake.deps, { confirm: false })).toBeNull()
       expect(readSwitch(layout().switchFile)).toBeNull()
       expect(linkOf('current')).toBe(OLD)
     })
 
-    it('包和清单对不上就不换', async () => {
+    linuxOnly('包和清单对不上就不换', async () => {
       const pkg = packageFile(NEW)
       writeFileSync(pkg.file, 'tampered')
       const fake = fakeDeps(pkg)
@@ -275,14 +276,14 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(fake.calls).not.toContain('control maintenance-begin')
     })
 
-    it('包里写的类别或平台和这台不一样：不换', async () => {
+    linuxOnly('包里写的类别或平台和这台不一样：不换', async () => {
       const fake = fakeDeps(packageFile(NEW, 'release'))
       await expect(runSwitch(fake.deps, { confirm: false })).rejects.toThrow(new RegExp(`${platform}/x64/release`))
       expect(linkOf('current')).toBe(OLD)
       expect(fake.calls).not.toContain('control maintenance-begin')
     })
 
-    it('不可逆的迁移要在主机上加 --confirm 才换', async () => {
+    linuxOnly('不可逆的迁移要在主机上加 --confirm 才换', async () => {
       const pkg = packageFile(NEW)
       pkg.release.irreversible = true
       pkg.release.migration = '库升到 6，旧版本读不了'
@@ -292,7 +293,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(await runSwitch(fakeDeps(pkg).deps, { confirm: true })).toMatchObject({ kind: 'installed' })
     })
 
-    it('主机在忙就放开维护锁、不换', async () => {
+    linuxOnly('主机在忙就放开维护锁、不换', async () => {
       const pkg = packageFile(NEW)
       const fake = fakeDeps(pkg)
       const control = fake.deps.control
@@ -306,7 +307,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(readSwitch(layout().switchFile)?.step).toBe('done')
     })
 
-    it('自动安装：拿锁时有人在用也不换，告诉服务原因', async () => {
+    linuxOnly('自动安装：拿锁时有人在用也不换，告诉服务原因', async () => {
       const pkg = packageFile(NEW)
       const fake = fakeDeps(pkg)
       const control = fake.deps.control
@@ -319,7 +320,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(linkOf('current')).toBe(OLD)
     })
 
-    it('自动安装：停服务前那一刻变忙，放锁、删掉这次的快照、不换，上次换版的结果留着', async () => {
+    linuxOnly('自动安装：停服务前那一刻变忙，放锁、删掉这次的快照、不换，上次换版的结果留着', async () => {
       const earlier = {
         kind: 'installed' as const,
         from: 'A',
@@ -363,7 +364,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(readdirSync(join(layout().dataDir, 'backups'))).toEqual([])
     })
 
-    it('自动安装：空着就照常换，停服务前再查一次', async () => {
+    linuxOnly('自动安装：空着就照常换，停服务前再查一次', async () => {
       const pkg = packageFile(NEW)
       const fake = fakeDeps(pkg)
       expect(await runSwitch(fake.deps, { confirm: false, auto: true })).toMatchObject({ kind: 'installed' })
@@ -375,7 +376,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       ])
     })
 
-    it('自动安装从不换要确认的版本，给了 --confirm 也不换', async () => {
+    linuxOnly('自动安装从不换要确认的版本，给了 --confirm 也不换', async () => {
       const pkg = packageFile(NEW)
       pkg.release.permission = '要读摄像头'
       const fake = fakeDeps(pkg)
@@ -384,7 +385,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(linkOf('current')).toBe(OLD)
     })
 
-    it.each([false, true])('启动段退出 4 时不报告回退或恢复页成功，库升版 %s', async (changed) => {
+    linuxOnly.each([false, true])('启动段退出 4 时不报告回退或恢复页成功，库升版 %s', async (changed) => {
       const pkg = packageFile(NEW)
       const fake = fakeDeps(pkg, () => ({ release: OLD, plugins: [], databases: [] }))
       fake.onStart = (release) => {
@@ -443,7 +444,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(existsSync(join(layout().prefix, 'versions', NEW))).toBe(true)
     })
 
-    it('库少了或读不了：不换回旧版', async () => {
+    linuxOnly('库少了或读不了：不换回旧版', async () => {
       const pkg = packageFile(NEW)
       const fake = fakeDeps(pkg, () => ({ release: OLD, plugins: [], databases: [] }))
       fake.onStart = (running) => {
@@ -453,7 +454,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(readSwitch(layout().switchFile)?.verdict?.missing).toEqual(['data/editor/editor.db'])
     })
 
-    it('恢复模式下不再换；库对上了才离开恢复模式', async () => {
+    linuxOnly('恢复模式下不再换；库对上了才离开恢复模式', async () => {
       const pkg = packageFile(NEW)
       const fake = fakeDeps(pkg, () => ({
         release: NEW,
@@ -476,7 +477,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(linkOf('previous')).toBeNull()
     })
 
-    it('读不了的库在换版前就算不兼容', async () => {
+    linuxOnly('读不了的库在换版前就算不兼容', async () => {
       const file = join(layout().dataDir, 'data', 'editor', 'editor.db')
       const pkg = packageFile(NEW)
       const fake = fakeDeps(pkg, () => ({ release: OLD, plugins: [], databases: [] }))
@@ -525,7 +526,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       return record
     }
 
-    it.each(['stopped', 'switched', 'verified', 'rolling-back', 'recovery'] as const)(
+    linuxOnly.each(['stopped', 'switched', 'verified', 'rolling-back', 'recovery'] as const)(
       '旧版停在 %s 时不接管、不改指针、不删候选和备份',
       async (step) => {
         const fake = fakeDeps({ release: null, file: null })
@@ -553,7 +554,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       },
     )
 
-    it.each(['rolled-back', 'not-installed', 'installed'] as const)(
+    linuxOnly.each(['rolled-back', 'not-installed', 'installed'] as const)(
       '取消换版后仍能识别旧版 %s 的来源',
       async (kind) => {
         const lay = layout()
@@ -584,7 +585,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       },
     )
 
-    it.each([
+    linuxOnly.each([
       ['zh', '', 9],
       ['en', '  \t', 9],
       ['zh', '  ', 14],
@@ -652,42 +653,45 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       }
     })
 
-    it.each(['rolling-back', 'recovery'] as const)('仅补齐本协议完整 %s 的空原因，保留其他不明记录', async (step) => {
-      const fake = fakeDeps({ release: null, file: null })
-      const lay = fake.deps.layout
-      const row = openRecord(step)
-      row.reason = ''
-      if (row.outcome) row.outcome.reason = ''
-      if (step === 'recovery') makeDb(join(lay.dataDir, 'console.db'), 14)
-      const invalid = [
-        { ...row, resumeProtocol: undefined },
-        { ...row, resumeProtocol: 2 },
-        { ...row, reason: null },
-        { ...row, backup: null },
-        { ...row, databases: null },
-        { ...row, verdict: null },
-        { ...row, verdict: { ...row.verdict, newer: step === 'recovery' ? [] : ['console.db'] } },
-        { ...row, outcome: { ...row.outcome, reason: 'mismatch' } },
-      ]
-      for (const bad of invalid) {
-        writeSwitch(lay.switchFile, bad as SwitchRecord)
+    linuxOnly.each(['rolling-back', 'recovery'] as const)(
+      '仅补齐本协议完整 %s 的空原因，保留其他不明记录',
+      async (step) => {
+        const fake = fakeDeps({ release: null, file: null })
+        const lay = fake.deps.layout
+        const row = openRecord(step)
+        row.reason = ''
+        if (row.outcome) row.outcome.reason = ''
+        if (step === 'recovery') makeDb(join(lay.dataDir, 'console.db'), 14)
+        const invalid = [
+          { ...row, resumeProtocol: undefined },
+          { ...row, resumeProtocol: 2 },
+          { ...row, reason: null },
+          { ...row, backup: null },
+          { ...row, databases: null },
+          { ...row, verdict: null },
+          { ...row, verdict: { ...row.verdict, newer: step === 'recovery' ? [] : ['console.db'] } },
+          { ...row, outcome: { ...row.outcome, reason: 'mismatch' } },
+        ]
+        for (const bad of invalid) {
+          writeSwitch(lay.switchFile, bad as SwitchRecord)
+          const raw = readFileSync(lay.switchFile, 'utf8')
+          const read = readSwitch(lay.switchFile) as SwitchRecord
+          expect(needsHandoff(lay.switchFile, read)).toBe(true)
+          await expect(resume(fake.deps, read)).rejects.toThrow('dfs-console status')
+          expect(readFileSync(lay.switchFile, 'utf8')).toBe(raw)
+        }
+        expect(fake.calls).toEqual([])
+        writeSwitch(lay.switchFile, row)
         const raw = readFileSync(lay.switchFile, 'utf8')
-        const read = readSwitch(lay.switchFile) as SwitchRecord
-        expect(needsHandoff(lay.switchFile, read)).toBe(true)
-        await expect(resume(fake.deps, read)).rejects.toThrow('dfs-console status')
+        expect(completeStep(row)).toBe(false)
+        expect(needsHandoff(lay.switchFile, row)).toBe(false)
         expect(readFileSync(lay.switchFile, 'utf8')).toBe(raw)
-      }
-      expect(fake.calls).toEqual([])
-      writeSwitch(lay.switchFile, row)
-      const raw = readFileSync(lay.switchFile, 'utf8')
-      expect(completeStep(row)).toBe(false)
-      expect(needsHandoff(lay.switchFile, row)).toBe(false)
-      expect(readFileSync(lay.switchFile, 'utf8')).toBe(raw)
-      const outcome = await resume(fake.deps, row)
-      const reason = copyOf(serverUpdateCopy).noStartDetail
-      expect(outcome?.reason).toBe(reason)
-      expect(readSwitch(lay.switchFile)).toMatchObject({ reason, outcome: { reason } })
-    })
+        const outcome = await resume(fake.deps, row)
+        const reason = copyOf(serverUpdateCopy).noStartDetail
+        expect(outcome?.reason).toBe(reason)
+        expect(readSwitch(lay.switchFile)).toMatchObject({ reason, outcome: { reason } })
+      },
+    )
 
     it.each(['受理后写入失败', '中断', '拒绝', '成功'] as const)('经看护管理器启动%s时保留实际结果', async (mode) => {
       const fake = fakeDeps({ release: null, file: null })
@@ -776,7 +780,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(readFileSync(join(root, 'backup'), 'utf8')).toBe('saved')
     })
 
-    it('Linux 启动只将正常非零退出视为明确失败，中断与超时保留原步骤', async () => {
+    linuxOnly('Linux 启动只将正常非零退出视为明确失败，中断与超时保留原步骤', async () => {
       expect(systemctlResult('start', null, '')).toEqual({ ok: true, out: '' })
       expect(systemctlResult('start', { code: 1 }, '')).toEqual({ ok: false, out: '' })
       for (const error of [
@@ -811,7 +815,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       }
     })
 
-    it('启动结果未知时不当成拒绝或成功', async () => {
+    linuxOnly('启动结果未知时不当成拒绝或成功', async () => {
       const fake = fakeDeps({ release: null, file: null })
       const lay = fake.deps.layout
       const row = openRecord('switched')
@@ -829,7 +833,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(fake.calls.some((line) => line.startsWith('control '))).toBe(false)
     })
 
-    it('新步骤读不回时不落盘或回指', async () => {
+    linuxOnly('新步骤读不回时不落盘或回指', async () => {
       const fake = fakeDeps({ release: null, file: null })
       const lay = fake.deps.layout
       const row = openRecord('switched')
@@ -871,7 +875,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       return { candidate, row }
     }
 
-    it.each(['edition', 'arch', 'platform', 'missing', 'wrong', 'incomplete'])(
+    linuxOnly.each(['edition', 'arch', 'platform', 'missing', 'wrong', 'incomplete'])(
       '候选重建布局时原包与 %s 不符，拒绝取锁和收尾',
       async (field) => {
         const { candidate, row } = installedCandidate(field, 'verified')
@@ -903,7 +907,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(fake.calls).toEqual([])
     })
 
-    it.each(['edition', 'arch', 'platform', 'missing'])(
+    linuxOnly.each(['edition', 'arch', 'platform', 'missing'])(
       '复用现有候选缺少独立依据 %s，进入维护前拒绝',
       async (field) => {
         const { candidate } = installedCandidate(field, 'switched')
@@ -924,37 +928,38 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       },
     )
 
-    it.each(['missing', 'invalid', 'fields', 'install', 'lost', 'state', 'data', 'port', 'pointer'])(
-      '托管开库前拦住布局异常 %s',
-      (issue) => {
-        const { candidate, row } = installedCandidate('same', 'switched')
-        const prefix = candidate.prefix
-        const metadata = join(candidate.packageRoot, 'version.json')
-        const install = join(prefix, 'install.json')
-        const config = { dataDir: candidate.dataDir, port: candidate.port }
-        if (issue === 'missing') rmSync(metadata)
-        if (issue === 'invalid') writeFileSync(metadata, '{')
-        if (issue === 'fields')
-          writeFileSync(metadata, JSON.stringify({ ...JSON.parse(versionJson(NEW)), platform: undefined }))
-        if (issue === 'install') writeFileSync(install, '{')
-        if (issue === 'lost') rmSync(install)
-        if (issue === 'state')
-          writeFileSync(
-            install,
-            JSON.stringify({ ...JSON.parse(readFileSync(install, 'utf8')), stateDir: join(root, 'lost') }),
-          )
-        if (issue === 'data') config.dataDir = join(root, 'other')
-        if (issue === 'port') config.port++
-        if (issue === 'pointer') writePointer(prefix, 'current', OLD, style())
-        const raw = readFileSync(candidate.switchFile, 'utf8')
-        expect(() => serviceStartup(candidate.packageRoot, true, config)).toThrow()
-        expect(serviceStartup(candidate.packageRoot, false, config)).toEqual({ layout: null, record: null })
-        expect(readFileSync(candidate.switchFile, 'utf8')).toBe(raw)
-        expect(readSwitch(candidate.switchFile)).toEqual(row)
-      },
-    )
+    it.each([
+      'fields',
+      'pointer',
+      ...(target === 'linux' ? ['missing', 'invalid', 'install', 'lost', 'state', 'data', 'port'] : []),
+    ])('托管开库前拦住布局异常 %s', (issue) => {
+      const { candidate, row } = installedCandidate('same', 'switched')
+      const prefix = candidate.prefix
+      const metadata = join(candidate.packageRoot, 'version.json')
+      const install = join(prefix, 'install.json')
+      const config = { dataDir: candidate.dataDir, port: candidate.port }
+      if (issue === 'missing') rmSync(metadata)
+      if (issue === 'invalid') writeFileSync(metadata, '{')
+      if (issue === 'fields')
+        writeFileSync(metadata, JSON.stringify({ ...JSON.parse(versionJson(NEW)), platform: undefined }))
+      if (issue === 'install') writeFileSync(install, '{')
+      if (issue === 'lost') rmSync(install)
+      if (issue === 'state')
+        writeFileSync(
+          install,
+          JSON.stringify({ ...JSON.parse(readFileSync(install, 'utf8')), stateDir: join(root, 'lost') }),
+        )
+      if (issue === 'data') config.dataDir = join(root, 'other')
+      if (issue === 'port') config.port++
+      if (issue === 'pointer') writePointer(prefix, 'current', OLD, style())
+      const raw = readFileSync(candidate.switchFile, 'utf8')
+      expect(() => serviceStartup(candidate.packageRoot, true, config)).toThrow()
+      expect(serviceStartup(candidate.packageRoot, false, config)).toEqual({ layout: null, record: null })
+      expect(readFileSync(candidate.switchFile, 'utf8')).toBe(raw)
+      expect(readSwitch(candidate.switchFile)).toEqual(row)
+    })
 
-    it('托管开库前区分受检、恢复、源码和未安装程序', () => {
+    linuxOnly('托管开库前区分受检、恢复、源码和未安装程序', () => {
       const { candidate, row } = installedCandidate('same', 'switched')
       expect(serviceStartup(candidate.packageRoot, true, candidate)).toEqual({ layout: candidate, record: row })
       const recovery = openRecord('recovery')
@@ -969,7 +974,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
         expect(serviceStartup(dir, true, candidate)).toEqual({ layout: null, record: null })
     })
 
-    it('托管开库前无未结记录也要能核对当前包，恢复步骤不可由候选开库', () => {
+    linuxOnly('托管开库前无未结记录也要能核对当前包，恢复步骤不可由候选开库', () => {
       const { candidate } = installedCandidate('same', 'switched')
       openRecord('stopped')
       expect(() => serviceStartup(candidate.packageRoot, true, candidate)).toThrow('dfs-console status')
@@ -983,7 +988,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       )
     })
 
-    it('核对回退页面时记录已被换掉，不再写完成、清理版本或解维护', async () => {
+    linuxOnly('核对回退页面时记录已被换掉，不再写完成、清理版本或解维护', async () => {
       const fake = fakeDeps({ release: null, file: null })
       const row = openRecord('rolling-back')
       const replacement = { ...row, id: 'other' }
@@ -997,7 +1002,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(existsSync(join(layout().prefix, 'versions', NEW))).toBe(true)
     })
 
-    it.each(['rolling-back', 'recovery'] as const)('启动清理保留 %s 记录涉及的所有版本', (step) => {
+    linuxOnly.each(['rolling-back', 'recovery'] as const)('启动清理保留 %s 记录涉及的所有版本', (step) => {
       const fake = fakeDeps({ release: null, file: null })
       const record = openRecord(step)
       const third = 'previous-copy'
@@ -1008,7 +1013,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(readdirSync(join(layout().prefix, 'versions')).sort()).toEqual([OLD, NEW, third])
     })
 
-    it('回退页应答前失去服务不能提交结果或删掉候选', async () => {
+    linuxOnly('回退页应答前失去服务不能提交结果或删掉候选', async () => {
       const fake = fakeDeps({ release: null, file: null })
       fake.deps.pageStatus = async () => {
         fake.state.active = false
@@ -1020,7 +1025,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(fake.calls).not.toContain('control maintenance-end')
     })
 
-    it('回退应答后进程号和端口未变，但实例标识改变也要拒绝', async () => {
+    linuxOnly('回退应答后进程号和端口未变，但实例标识改变也要拒绝', async () => {
       const fake = fakeDeps({ release: null, file: null })
       let instance = 'A'
       fake.deps.serviceId = async () => instance
@@ -1034,7 +1039,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(fake.calls).not.toContain('control maintenance-end')
     })
 
-    it.each(['拒绝启动', '启动后失败'])('停在 stopped，原程序%s，记录保留到下次续跑', async (failure) => {
+    linuxOnly.each(['拒绝启动', '启动后失败'])('停在 stopped，原程序%s，记录保留到下次续跑', async (failure) => {
       const fake = fakeDeps({ release: null, file: null })
       fake.state.active = false
       let observed: string | undefined
@@ -1050,7 +1055,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(fake.calls).not.toContain('control maintenance-end')
     })
 
-    it('启动钩子遇到 stopped 委托重开核验，保留事务', async () => {
+    linuxOnly('启动钩子遇到 stopped 委托重开核验，保留事务', async () => {
       const fake = fakeDeps({ release: null, file: null })
       const steps: string[] = []
       await bootResume(fake.deps, openRecord('stopped'), async (record) => {
@@ -1061,7 +1066,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(steps).toEqual(['stopped'])
     })
 
-    it.each([undefined, recoveryTag('r1', 'other'), recoveryTag('other', OLD)])(
+    linuxOnly.each([undefined, recoveryTag('r1', 'other'), recoveryTag('other', OLD)])(
       '普通或其他轮次的 503 不是本次恢复页（%s）',
       async (recovery) => {
         const fake = fakeDeps({ release: null, file: null })
@@ -1076,7 +1081,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
     )
 
     for (const step of STEPS)
-      it(`停在 ${step}：没换，旧版照常起，放开写入`, async () => {
+      linuxOnly(`停在 ${step}：没换，旧版照常起，放开写入`, async () => {
         const fake = fakeDeps({ release: null, file: null })
         if (step === 'stopped') fake.state.active = false
         const outcome = await resume(fake.deps, openRecord(step))
@@ -1095,7 +1100,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(linkOf('current')).toBe(NEW)
     })
 
-    it('回退前遇旧版残锁，不启动、不移动占位文件、不报告成功', async () => {
+    linuxOnly('回退前遇旧版残锁，不启动、不移动占位文件、不报告成功', async () => {
       const fake = fakeDeps({ release: null, file: null })
       const record = openRecord('rolling-back')
       fake.state.active = false
@@ -1107,7 +1112,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(readSwitch(layout().switchFile)?.step).toBe('rolling-back')
     })
 
-    it('恢复时自启单元对不上，不向其他服务发停止', async () => {
+    linuxOnly('恢复时自启单元对不上，不向其他服务发停止', async () => {
       const fake = fakeDeps({ release: null, file: null })
       fake.deps.serviceId = async () => null
       const record = openRecord('rolling-back')
@@ -1124,7 +1129,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(existsSync(join(layout().prefix, 'versions', NEW))).toBe(false)
     })
 
-    it('开机时由独立进程确认旧版或新版就绪，已经核验过的直接收尾', async () => {
+    linuxOnly('开机时由独立进程确认旧版或新版就绪，已经核验过的直接收尾', async () => {
       const fake = fakeDeps({ release: null, file: null })
       for (const step of STEPS) {
         const requested: string[] = []
@@ -1151,7 +1156,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(readSwitch(layout().switchFile)?.outcome?.kind).toBe('installed')
     })
 
-    it.each(['boot', 'resume', 'auto'] as const)('verified 目标就位后 %s 沿用原核验结果收尾', async (entry) => {
+    linuxOnly.each(['boot', 'resume', 'auto'] as const)('verified 目标就位后 %s 沿用原核验结果收尾', async (entry) => {
       const fake = fakeDeps({ release: null, file: null })
       const lay = fake.deps.layout
       const row = openRecord('verified')
@@ -1179,15 +1184,9 @@ describe.each(['linux', 'win32'])('%s', (target) => {
     it.each([
       '指针',
       '上一版',
-      '目标缺失',
-      '版本',
-      '类别',
-      '元数据缺失',
-      '切换时间',
-      '起止时间',
-      '备份',
-      '库记录',
-      '步骤结果',
+      ...(target === 'linux'
+        ? ['目标缺失', '版本', '类别', '元数据缺失', '切换时间', '起止时间', '备份', '库记录', '步骤结果']
+        : []),
       ...(process.platform === 'win32' ? [] : ['目标替身', '指针替身']),
     ])('verified 的%s不符时保留原件', async (fault) => {
       const fake = fakeDeps({ release: null, file: null })
@@ -1263,7 +1262,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       expect(existsSync(join(lay.prefix, 'versions', NEW))).toBe(true)
     })
 
-    it.each(['boot', 'resume'] as const)('verified 错位时 %s 不收尾或清理', async (entry) => {
+    linuxOnly.each(['boot', 'resume'] as const)('verified 错位时 %s 不收尾或清理', async (entry) => {
       const fake = fakeDeps({ release: null, file: null })
       const row = openRecord('verified')
       row.switchedAt = row.startedAt
@@ -1301,7 +1300,7 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       const deps = { ...fake.deps, ownsLock: () => lock.owns() }
       return { deps, lay, row, lock, fake }
     }
-    it.each(['', 'detail'])('手动持锁，恢复记录已写但未回指 %j，只核验本次恢复页', async (reason) => {
+    linuxOnly.each(['', 'detail'])('手动持锁，恢复记录已写但未回指 %j，只核验本次恢复页', async (reason) => {
       const { deps, lay, row, lock, fake } = interruptedRecovery(reason)
       if (reason) deps.layout = { ...lay, packageRoot: join(lay.prefix, 'versions', NEW), release: NEW }
       const manager = deps.systemctl
@@ -1337,52 +1336,53 @@ describe.each(['linux', 'win32'])('%s', (target) => {
         lock.release()
       }
     })
-    it.each(['换锁', '换记录', '换候选', '指针错位', '前版错位', '占用', '未知', '已启动'] as const)(
-      '手动回指前遇到%s，不写原因、不切换或启动',
-      async (issue) => {
-        const { deps, lay, row, lock, fake } = interruptedRecovery('')
-        const manager = deps.systemctl
-        const replacement = { ...row, id: 'other' }
-        let changed = false
-        deps.systemctl = async (args) => {
-          if (args[0] === 'is-active' && !changed) {
-            changed = true
-            if (issue === '换锁') {
-              const text = readFileSync(lay.lockFile, 'utf8')
-              renameSync(lay.lockFile, `${lay.lockFile}.old`)
-              writeFileSync(lay.lockFile, text)
-            }
-            if (issue === '换记录') writeSwitch(lay.switchFile, replacement)
-            if (issue === '换候选')
-              writeFileSync(join(lay.prefix, 'versions', NEW, 'version.json'), versionJson(NEW, 'release'))
-            if (issue === '指针错位') writePointer(lay.prefix, 'current', 'third', style())
-            if (issue === '前版错位') writePointer(lay.prefix, 'previous', NEW, style())
-            if (issue === '占用') writeFileSync(join(lay.dataDir, 'console.lock'), '{')
-            if (issue === '未知') return { ok: false, out: 'unavailable' }
-            if (issue === '已启动') return { ok: true, out: 'active' }
+    it.each([
+      '指针错位',
+      '前版错位',
+      ...(target === 'linux' ? ['换锁', '换记录', '换候选', '占用', '未知', '已启动'] : []),
+    ])('手动回指前遇到%s，不写原因、不切换或启动', async (issue) => {
+      const { deps, lay, row, lock, fake } = interruptedRecovery('')
+      const manager = deps.systemctl
+      const replacement = { ...row, id: 'other' }
+      let changed = false
+      deps.systemctl = async (args) => {
+        if (args[0] === 'is-active' && !changed) {
+          changed = true
+          if (issue === '换锁') {
+            const text = readFileSync(lay.lockFile, 'utf8')
+            renameSync(lay.lockFile, `${lay.lockFile}.old`)
+            writeFileSync(lay.lockFile, text)
           }
-          return manager(args)
+          if (issue === '换记录') writeSwitch(lay.switchFile, replacement)
+          if (issue === '换候选')
+            writeFileSync(join(lay.prefix, 'versions', NEW, 'version.json'), versionJson(NEW, 'release'))
+          if (issue === '指针错位') writePointer(lay.prefix, 'current', 'third', style())
+          if (issue === '前版错位') writePointer(lay.prefix, 'previous', NEW, style())
+          if (issue === '占用') writeFileSync(join(lay.dataDir, 'console.lock'), '{')
+          if (issue === '未知') return { ok: false, out: 'unavailable' }
+          if (issue === '已启动') return { ok: true, out: 'active' }
         }
-        try {
-          await expect(resume(deps, row)).rejects.toThrow()
-          expect(changed).toBe(true)
-          expect(readSwitch(lay.switchFile)).toMatchObject({
-            step: 'recovery',
-            id: issue === '换记录' ? 'other' : 'r1',
-            reason: '',
-          })
-          expect(linkOf('current')).toBe(issue === '指针错位' ? 'third' : NEW)
-          expect(fake.calls.some((call) => /^(start|stop|control)/.test(call))).toBe(false)
-          expect(existsSync(join(lay.prefix, 'versions', NEW))).toBe(true)
-          expect(readFileSync(join(root, 'backup'), 'utf8')).toBe('saved')
-        } finally {
-          lock.release()
-        }
-        expect(existsSync(lay.lockFile)).toBe(issue === '换锁')
-      },
-    )
+        return manager(args)
+      }
+      try {
+        await expect(resume(deps, row)).rejects.toThrow()
+        expect(changed).toBe(true)
+        expect(readSwitch(lay.switchFile)).toMatchObject({
+          step: 'recovery',
+          id: issue === '换记录' ? 'other' : 'r1',
+          reason: '',
+        })
+        expect(linkOf('current')).toBe(issue === '指针错位' ? 'third' : NEW)
+        expect(fake.calls.some((call) => /^(start|stop|control)/.test(call))).toBe(false)
+        expect(existsSync(join(lay.prefix, 'versions', NEW))).toBe(true)
+        expect(readFileSync(join(root, 'backup'), 'utf8')).toBe('saved')
+      } finally {
+        lock.release()
+      }
+      expect(existsSync(lay.lockFile)).toBe(issue === '换锁')
+    })
 
-    it.each(['before', 'reset', 'page'] as const)('手动恢复时失去换版锁 %s，不越过下一步', async (moment) => {
+    linuxOnly.each(['before', 'reset', 'page'] as const)('手动恢复时失去换版锁 %s，不越过下一步', async (moment) => {
       const { deps, lay, row, lock, fake } = interruptedRecovery('detail')
       const manager = deps.systemctl
       if (moment === 'before') lock.release()

@@ -1,13 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { PLUGIN_PROJECT_HEADER, PLUGIN_TOKEN_HEADER } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { PANEL_MEDIA_CHUNK, PANEL_MEDIA_LIMIT } from '../../shared/codex-panel.ts'
 import { startHttpServer } from '../testing.ts'
-import { CodexPanel, type PanelSource } from './panel.ts'
+import { CodexPanel } from './panel.ts'
+import type { PanelSource } from './plugin-link.ts'
 
 const ONE = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
-const ASSET = 'ast_01ARYZ6S41TSV4RRFFQ69G5FA1'
-const OTHER = 'ast_01ARYZ6S41TSV4RRFFQ69G5FA2'
 const TOKEN = 'plugin-secret'
 
 interface Seen {
@@ -45,18 +43,6 @@ const layer = (id: string, start: number) => ({
   background: null,
 })
 const video = { width: 1080, height: 1920, fps: 30, duration: 9 }
-const asset = (id: string, media: string, preview = 'ready') => ({
-  id,
-  name: `${id}.mp4`,
-  path: '/home/someone/secret.mp4',
-  media,
-  duration: 8,
-  width: 100,
-  height: 100,
-  size: 5,
-  originalPlayable: false,
-  derived: { thumbnail: 'ready', preview },
-})
 const ENGINES = 'GET api/engines'
 const EDIT = 'h/api/hyperframes/web/edit'
 
@@ -111,11 +97,12 @@ afterEach(() => web.close())
 
 describe('Codex 面板读写项目', () => {
   it('不认识的项目、动作和素材 ID 不会发到插件', async () => {
-    await expect(panel.handle({ do: 'view', project: 'prj_other', view: 'storyboard' })).rejects.toThrow('没有这个项目')
+    await expect(panel.handle({ do: 'view', project: 'prj_other', view: 'timeline' })).rejects.toThrow('没有这个项目')
     await expect(view('settings')).rejects.toThrow()
-    await expect(change({ action: 'storyboard', label: '', ops: [{ op: 'import_script' }] })).rejects.toThrow()
+    await expect(view('storyboard')).rejects.toThrow()
+    await expect(change({ action: 'storyboard', label: '', ops: [] })).rejects.toThrow()
     await expect(
-      panel.handle({ do: 'image', project: ONE, source: 'asset', id: '../../api/settings' }),
+      panel.handle({ do: 'image', project: ONE, source: 'render', id: '../../api/settings' }),
     ).rejects.toThrow()
     await expect(
       panel.handle({ do: 'media', project: ONE, source: 'render', id: 'rnd_a/../../x', offset: 0 }),
@@ -124,18 +111,11 @@ describe('Codex 面板读写项目', () => {
   })
 
   it('带项目和内部令牌去读，内容没变时不重发，令牌和本机路径不回给页面', async () => {
-    replies['GET api/assets'] = () => ({ json: { assets: [asset(ASSET, 'video'), asset(OTHER, 'video', 'none')] } })
-    replies['GET api/project-uses'] = () => ({ json: { ids: [] } })
-    replies['GET api/refs'] = () => ({ json: { refs: [{ assetId: OTHER }] } })
-    const first = (await view('assets')) as unknown as { stamp: string; data: { assets: Record<string, unknown>[] } }
-    expect(first.data.assets.map(({ id, playable, used }) => [id, playable, used])).toEqual([
-      [ASSET, true, false],
-      [OTHER, false, true],
-    ])
+    const first = (await view('timeline')) as unknown as { stamp: string; data: object }
+    expect(first.data).toMatchObject({ revision: 'r1' })
     expect(JSON.stringify(first)).not.toMatch(/secret|127\.0\.0\.1/)
     for (const entry of seen) expect(entry).toMatchObject({ project: ONE, token: TOKEN })
-    expect(await view('assets', { stamp: first.stamp })).toEqual({ stamp: first.stamp, data: null })
-    expect(await view('assets', { mine: true })).toMatchObject({ data: { total: 1 } })
+    expect(await view('timeline', { stamp: first.stamp })).toEqual({ stamp: first.stamp, data: null })
   })
 
   it('改一个图层时其余原样留着，时间线变过就不写', async () => {
@@ -160,22 +140,11 @@ describe('Codex 面板读写项目', () => {
     expect(seen.at(-1)?.body).toMatchObject({ doc: { layers: [{ id: 'a' }, { id: 'c' }, { id: 'b' }] } })
   })
 
-  it('分镜保存冲突时带回原因', async () => {
-    replies['POST api/storyboard/ops'] = () => ({ json: { ok: false, conflict: true, error: '这一条已经改过' } })
-    const ops = [{ op: 'update_panel', panel: 'p1', version: 1, visual: 'x' }]
-    expect(await change({ action: 'storyboard', ops, label: '改画面' })).toEqual({
-      ok: false,
-      conflict: true,
-      error: '这一条已经改过',
-    })
-    expect(seen[0].body).toEqual({ ops, label: '改画面' })
-  })
-
   it('插件没启动、读取失败时说明是哪一个', async () => {
-    stopped.add('storyboard')
-    await expect(view('storyboard')).rejects.toThrow('「storyboard」没有启动')
     replies[ENGINES] = () => ({ status: 500, json: { error: '磁盘已满' } })
     await expect(view('timeline')).rejects.toThrow('「editor」读取失败：磁盘已满')
+    stopped.add('editor')
+    await expect(view('timeline')).rejects.toThrow('「editor」没有启动')
   })
 
   it('不是网页引擎的工程没有可编辑的时间线', async () => {
@@ -184,18 +153,6 @@ describe('Codex 面板读写项目', () => {
     await expect(change({ action: 'timeline', revision: 'r1', put: [], remove: ['a'] })).rejects.toThrow(
       '没有可编辑的时间线',
     )
-  })
-
-  it('视频分段读，预览没有时读原片，太大的不读', async () => {
-    const part = Buffer.from('video')
-    const range = (size: number) => ({ status: 206, bytes: part, headers: { 'content-range': `bytes 0-4/${size}` } })
-    const media = { do: 'media', project: ONE, source: 'asset', id: ASSET, offset: 0 }
-    replies[`GET api/assets/${ASSET}/file`] = () => range(5)
-    expect(await panel.handle(media)).toEqual({ size: 5, mimeType: 'video/mp4', data: part.toString('base64') })
-    expect(paths('GET')).toEqual([`api/assets/${ASSET}/preview`, `api/assets/${ASSET}/file`])
-    expect(PANEL_MEDIA_CHUNK).toBeLessThan(PANEL_MEDIA_LIMIT)
-    replies[`GET api/assets/${ASSET}/preview`] = () => range(PANEL_MEDIA_LIMIT + 1)
-    await expect(panel.handle(media)).rejects.toThrow('文件较大')
   })
 
   it('图片接口回了别的内容时不当图片交出去', async () => {

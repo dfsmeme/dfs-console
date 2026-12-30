@@ -116,6 +116,7 @@ export function uploadPriority(target: UploadBatchTarget | null) {
   return target && target.kind !== 'library' ? 0 : 1
 }
 
+export const OWN_UPLOADS_KEY = 'dfsOwnUploads'
 export const VIEW_UPLOAD = 'ui/upload'
 export const VIEW_OPEN_UPLOADS = 'ui/open-uploads'
 export const UPLOAD_RESULT = 'ui/upload-result'

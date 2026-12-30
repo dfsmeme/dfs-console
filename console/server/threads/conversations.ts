@@ -8,6 +8,7 @@ import {
   ambientLanguage,
   copyOf,
   localized,
+  ProjectId,
   withDetail,
 } from '@dfs/contracts'
 import {
@@ -107,7 +108,7 @@ import { RemoteStore } from '../remote/store.ts'
 import { delegatedPrefix, delegatedProject, delegatedSession } from '../remote/task-protocol.ts'
 import type { WorktreeRecord, Worktrees } from '../worktrees.ts'
 import { type AgentSource, agentInstructions, type WorktreePlace, wrapViewContext } from './agent-instructions.ts'
-import type { FreshCards } from './asset-cards.ts'
+import type { FreshCard, FreshCards } from './asset-cards.ts'
 import { cardsPrompt, type PromptCard } from './card-prompt.ts'
 import { isAssetSource, rewriteToolRefs, sourcesOf, toolRefs } from './fresh-cards.ts'
 import { type RecheckedAssets, recoveryPrompt, recoveryUser } from './input-recovery.ts'
@@ -392,6 +393,7 @@ interface ActiveThread {
   lastTurnId: string | null
   prediction?: { turnId: string; message: string; result?: Promise<string | null> }
   pending: Map<string, ThreadItem>
+  snapshots: Map<string, number[]>
   flushTimer: NodeJS.Timeout | null
   approvals: Set<string>
   detached: boolean
@@ -1030,6 +1032,7 @@ export class Conversations {
       }
     }
     this.bus.publish(appended)
+    return appended.seq
   }
 
   #currentTurn(active: ActiveThread) {
@@ -1045,8 +1048,27 @@ export class Conversations {
     const pending = [...active.pending]
     active.pending.clear()
     for (const [itemId, item] of pending) {
-      this.#append(active.thread.id, { kind: 'item', itemId, turnId: this.#currentTurn(active), data: item })
+      const seq = this.#append(active.thread.id, {
+        kind: 'item',
+        itemId,
+        turnId: this.#currentTurn(active),
+        data: item,
+      })
+      const seqs = active.snapshots.get(itemId)
+      if (seqs) seqs.push(seq)
+      else active.snapshots.set(itemId, [seq])
     }
+  }
+
+  #dropSnapshots({ thread, snapshots }: ActiveThread, itemId: string, item: ThreadItem) {
+    const text = item.type === 'assistant' || item.type === 'reasoning'
+    if (!(text ? !item.streaming : item.type === 'command' && item.status !== 'running')) return
+    const middle = snapshots.get(itemId)?.slice(1)
+    snapshots.delete(itemId)
+    if (!middle?.length || delegatedSession(thread.id) || !ProjectId.safeParse(thread.projectId).success) return
+    try {
+      this.store.dropSnapshots(thread.id, itemId, middle)
+    } catch {}
   }
 
   #titled(threadId: string, item: ThreadItem): ThreadItem {
@@ -1095,6 +1117,7 @@ export class Conversations {
     active.pending.delete(itemId)
     this.#flush(active)
     this.#append(active.thread.id, { kind: 'item', itemId, turnId: this.#currentTurn(active), data: item })
+    this.#dropSnapshots(active, itemId, item)
   }
 
   #approval(active: ActiveThread, itemId: string | null, request: ApprovalRequest, signal?: AbortSignal) {
@@ -1231,6 +1254,7 @@ export class Conversations {
             }
     if (outcome.status !== 'completed' || active.stopRequested || active.quiet || retry) this.#discardPrediction(active)
     this.#append(active.thread.id, { kind: 'turn', itemId: turnId, turnId, data })
+    active.snapshots.clear()
     active.lastTurnId = turnId
     active.stopTarget = undefined
     active.turnId = null
@@ -1612,6 +1636,7 @@ export class Conversations {
       turnId: null,
       lastTurnId: null,
       pending: new Map(),
+      snapshots: new Map(),
       flushTimer: null,
       approvals: new Set(),
       detached: false,
@@ -1767,7 +1792,8 @@ export class Conversations {
     const provider = this.#provider(body.provider)
     this.#requireEnabled(body.provider)
     await this.#requireRemoteReady(projectId, body.provider)
-    await this.#precheck(project.id, body.cards ?? [])
+    const language = this.#language()
+    const prechecked = await this.#precheck(project.id, body.cards ?? [], language)
     if (body.codexLocal && (!provider.localSelected || this.#isRemote(project.id)))
       throw new ThreadError(409, copyOf(codexCopy).localStale)
     this.#requireOpen(projectId)
@@ -1801,7 +1827,10 @@ export class Conversations {
     const opening = { text: body.text, cards: (body.cards ?? []).map((card) => card.title).filter(Boolean) }
     for (const observe of this.createObservers) observe(thread, opening)
     try {
-      const sent = await this.send(thread.id, body, { codexLocal: body.codexLocal })
+      const sent = await this.send(thread.id, body, {
+        codexLocal: body.codexLocal,
+        ...(thread.language === language ? { prechecked } : {}),
+      })
       return sent.thread
     } catch (error) {
       if (error instanceof CardsBlocked && this.threadAccess(thread) === 'current' && !this.store.hasTurns(thread.id)) {
@@ -1813,12 +1842,15 @@ export class Conversations {
     }
   }
 
-  async #precheck(projectId: string, cards: readonly HandoffCardInput[]) {
+  async #precheck(projectId: string, cards: readonly HandoffCardInput[], language: Language) {
+    const checked = new Map<HandoffCardInput, FreshCard>()
     for (const card of cards) {
       if (!this.#cards || !card.source || !isAssetSource(card.source)) continue
-      const now = await this.#cards.fresh(projectId, card.source, this.#language())
+      const now = await this.#cards.fresh(projectId, card.source, language)
       if (!now.ok && !now.gone) throw new CardsBlocked(409, copyOf(assetCardsCopy).notSent(card.title, now.error))
+      checked.set(card, now)
     }
+    return checked
   }
 
   #prepare(input: MessageInput, from: ThreadSender | null = null): OutgoingMessage {
@@ -1879,11 +1911,11 @@ export class Conversations {
     }
   }
 
-  async #freshCard(thread: ThreadRecord, card: HandoffCardInput): Promise<HandoffCardInput> {
+  async #freshCard(thread: ThreadRecord, card: HandoffCardInput, known?: FreshCard): Promise<HandoffCardInput> {
     const say = assetCardsAgentText[thread.language]
     const cards = this.#cards as FreshCards
     if (card.source) {
-      const now = await cards.fresh(thread.projectId, card.source, thread.language)
+      const now = known ?? (await cards.fresh(thread.projectId, card.source, thread.language))
       if (now.ok) return { ...card, text: now.text }
       if (now.gone) return { ...card, text: say.gone(card.title, String(card.source.params[ASSET_ITEM_KEY])) }
       throw new CardsBlocked(409, copyOf(assetCardsCopy).notSent(card.title, now.error))
@@ -1898,7 +1930,11 @@ export class Conversations {
     return { ...card, text: [card.text, ...notes].join('\n\n') }
   }
 
-  async #checkCards(thread: ThreadRecord, cards: readonly HandoffCardInput[]) {
+  async #checkCards(
+    thread: ThreadRecord,
+    cards: readonly HandoffCardInput[],
+    prechecked?: ReadonlyMap<HandoffCardInput, FreshCard>,
+  ) {
     const none = {
       cards: [] as HandoffCardInput[],
       rewrite: (text: string) => text,
@@ -1916,7 +1952,7 @@ export class Conversations {
         continue
       }
       assets.add(index)
-      fresh.push(await this.#freshCard(thread, card))
+      fresh.push(await this.#freshCard(thread, card, prechecked?.get(card)))
     }
     if (!assets.size) return { ...none, cards: fresh }
     const windows = remote
@@ -2051,6 +2087,7 @@ export class Conversations {
       steer?: boolean
       from?: ThreadSender | null
       codexLocal?: boolean
+      prechecked?: ReadonlyMap<HandoffCardInput, FreshCard>
       verifySource?: () => void
       recovery?: InputRecovery
       continuation?: Continuation
@@ -2072,7 +2109,7 @@ export class Conversations {
       this.#requireOpen(before.projectId)
     }
     const given = typeof input === 'string' ? { text: input } : input
-    const checked = await this.#checkCards(before, given.cards ?? [])
+    const checked = await this.#checkCards(before, given.cards ?? [], options.prechecked)
     let history: StoredItem[] | undefined
     let through = 0
     let rechecked: RecheckedAssets | null = null

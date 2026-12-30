@@ -7,15 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ConsoleEvent, CreateProjectResponse, NewProjectInfo } from '../shared/api.ts'
 import { gitEnvironment, projectAgentsText } from './project-creation.ts'
 import { PROJECT_FILE } from './projects.ts'
-import {
-  echoPlugin,
-  makeVideoRepo,
-  pairCookie,
-  startTestConsole,
-  type TestConsole,
-  tempDir,
-  writeText,
-} from './testing.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
+import { echoPlugin, makeVideoRepo, pairCookie, tempDir, writeText } from './testing.ts'
 
 const GIT_IDENTITY = {
   GIT_CONFIG_GLOBAL: '/dev/null',

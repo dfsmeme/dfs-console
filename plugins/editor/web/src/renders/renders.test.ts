@@ -26,6 +26,7 @@ import {
   rendersParamsOf,
   retroHandoff,
   stageSteps,
+  storeStatusOf,
   withoutRendersParams,
 } from './renders'
 
@@ -123,6 +124,17 @@ describe('renders page helpers', () => {
     const records = [record({ id: 'b', round: 3 }), record({ id: 'a', round: 3, result: 'failed' })]
     expect(recordOfRound(records, 3)?.id).toBe('b')
     expect(recordOfRound(records, 9)).toBeNull()
+  })
+
+  it('keeps the library outcome with its round and only retries failed saves with a local output', () => {
+    const status = (state: RenderRecord['store']['state'], outExists = true) =>
+      storeStatusOf({ store: { ...record().store, state }, outExists })
+    expect(status('stored', false)).toEqual({ status: 'stored', problem: false, showPath: false, retry: false })
+    expect(status('unavailable')).toEqual({ status: 'notStored', problem: true, showPath: true, retry: false })
+    expect(status('failed')).toEqual({ status: 'storeFailed', problem: true, showPath: true, retry: true })
+    expect(status('failed', false)).toMatchObject({ showPath: true, retry: false })
+    for (const state of ['pending', 'storing'] as const)
+      expect(status(state)).toMatchObject({ status: 'storing', problem: false, retry: false })
   })
 
   it('plays the output from the project, or from the library when the file is gone', () => {

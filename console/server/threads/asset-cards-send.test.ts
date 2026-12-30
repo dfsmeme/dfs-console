@@ -110,9 +110,7 @@ async function newThread(cards: HandoffCardInput[], text = '听一下这段录�
 describe('发出的素材卡片按现状交给助手（0203）', () => {
   it('发送时按素材 ID 在会话的项目下重新取，用现在的正文，工具名写成这个助手看到的', async () => {
     const { session } = await newThread([card('拖进来那一刻的旧字：要看详情用 get_asset')])
-    expect(new Set(asked.map((each) => JSON.stringify(each)))).toEqual(
-      new Set([JSON.stringify({ projectId: PROJECT, id: VOICE })]),
-    )
+    expect(asked).toEqual([{ projectId: PROJECT, id: VOICE }])
     const prompt = session.turns[0]?.text ?? ''
     expect(prompt).not.toContain('旧字')
     expect(prompt).toContain('`mcp__assets__transcribe_asset`')

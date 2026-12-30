@@ -20,7 +20,7 @@ import { ChevronDown, ListFilter, Palette, Plus, Sparkles, SquareCheck, Upload, 
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { NewEffectDialog } from '@/effects/new-dialog'
 import { assignCollections, createCollection, deleteCollection, favoriteItems, renameCollection } from '@/lib/api'
-import { closeInHost, embedded, type PageActionInput, useHostModal, usePageActions } from '@/lib/host'
+import { closeInHost, embedded, type PageActionInput, useHostModal, usePageActions, useSelectedRefs } from '@/lib/host'
 import { CAN_REFER, PICKING, referInChat } from '@/lib/refer'
 import { type ListShow, type ListState, navigate, opensAsPage, updateList } from '@/lib/view-state'
 import { itemDetailCopy } from '../copy/library/item-detail'
@@ -112,6 +112,8 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
   const first = wide && !asideClosed && !multi.active ? (listed[0]?.id ?? null) : null
   const shownId = state.item ?? first
   const shown = shelf?.items.find(({ id }) => id === shownId) ?? null
+  const chosen = multi.active ? [...multi.picked.values()] : shown && state.item === shown.id ? [shown] : []
+  useSelectedRefs(hidden || PICKING ? null : chosen.map(({ type, id }) => ({ kind: type, id })))
   const select = (item: string | null) => {
     setAsideClosed(item === null)
     updateList({ item })

@@ -3,8 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const manageAgentsCopy = bilingual({
   zh: {
     added: '已添加',
-    empty: '尚未添加助手',
-    emptyNote: '可在下方选择助手或稍后添加。每种助手在当前工作台只保留一份配置',
+    emptyNote: '尚未添加助手。每种助手在本工作台只保留一份配置',
     add: '添加助手',
     manage: '管理助手',
     disabled: '已停用',
@@ -28,8 +27,7 @@ export const manageAgentsCopy = bilingual({
   },
   en: {
     added: 'Added',
-    empty: 'No agents added',
-    emptyNote: 'Add agents below or later. This console keeps one configuration per agent type',
+    emptyNote: 'No agents added. This console keeps one configuration per agent type',
     add: 'Add an agent',
     manage: 'Manage agents',
     disabled: 'Disabled',

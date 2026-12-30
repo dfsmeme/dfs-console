@@ -2,7 +2,9 @@ import {
   CITATION_AVAILABILITY,
   CITE,
   type CiteRef,
+  COMPOSE_REFS_LIMIT,
   COMPOSE_SENT,
+  type ComposeRef,
   type ComposeSent,
   copyOf,
   HOST_CONTEXT_CHANGED,
@@ -12,21 +14,27 @@ import {
   MODEL_CONTEXT_SENT,
   type ModalDismissReason,
   type ModelContextSent,
+  PAGE_ACTION,
+  type PageAction,
   parseHostMessage,
   parseHostResponse,
   REF_DROPPED,
   REVIEW_CHANGED,
   type ReviewMark,
+  VIEW_CLOSE,
   VIEW_COMPOSE,
   VIEW_CREATE_PROJECT,
   VIEW_DELEGATE,
   VIEW_MODAL_CHANGED,
   VIEW_OPEN,
   VIEW_OPEN_LINK,
+  VIEW_PAGE_ACTIONS,
   VIEW_PARAMS,
   VIEW_PARAMS_CHANGED,
   VIEW_PICK_DIRECTORY,
   VIEW_REVIEW,
+  VIEW_SELECTION,
+  VIEW_SIZE_CHANGED,
   VIEW_UPDATE_MODEL_CONTEXT,
   VIEW_VISIBILITY,
   VIEW_WINDOW_BAR,
@@ -49,7 +57,7 @@ import { pluginId, pluginNames } from './plugin-page'
 import { refDropped } from './ref-drag'
 import { applyBottomInset, applyViewLayout, DEFAULT_VIEW_LAYOUT, hostBottomInset, hostLayout } from './view-layout'
 
-export const embedded = window.parent !== window
+export const embedded = typeof window !== 'undefined' && window.parent !== window
 
 if (embedded) applyViewLayout(document.documentElement, DEFAULT_VIEW_LAYOUT)
 
@@ -84,6 +92,9 @@ const sentListeners = new Set<(params: ComposeSent['params']) => void>()
 const contextSentListeners = new Set<(params: ModelContextSent['params']) => void>()
 const shownListeners = new Set<() => void>()
 const hiddenListeners = new Set<() => void>()
+const visibilityListeners = new Set<() => void>()
+const pageActionListeners = new Set<(id: string) => void>()
+let hostVisible = true
 let cite: ReturnType<typeof citationReceiver> | null = null
 
 export function useCitation(handler: ((cite: CiteRef) => void) | null) {
@@ -121,8 +132,8 @@ const modals = createModalStack((open) => {
   if (embedded) window.parent.postMessage({ method: VIEW_MODAL_CHANGED, params: { open } }, window.location.origin)
 })
 
-window.addEventListener('message', (event) => {
-  if (!embedded || event.source !== window.parent || event.origin !== window.location.origin) return
+function onHostMessage(event: MessageEvent) {
+  if (event.source !== window.parent || event.origin !== window.location.origin) return
   const response = parseHostResponse(event.data)
   if (response) {
     pending.get(String(response.id))?.(response)
@@ -146,6 +157,10 @@ window.addEventListener('message', (event) => {
     modals.dismiss(message.params.reason)
     return
   }
+  if (message?.method === PAGE_ACTION) {
+    for (const listener of pageActionListeners) listener(message.params.id)
+    return
+  }
   if (message?.method === COMPOSE_SENT) {
     for (const listener of sentListeners) listener(message.params)
     return
@@ -156,6 +171,9 @@ window.addEventListener('message', (event) => {
   }
   if (message?.method === VIEW_VISIBILITY) {
     for (const listener of message.params.visible ? shownListeners : hiddenListeners) listener()
+    if (hostVisible === message.params.visible) return
+    hostVisible = message.params.visible
+    for (const listener of visibilityListeners) listener()
     return
   }
   if (message?.method === VIEW_PARAMS) {
@@ -172,7 +190,9 @@ window.addEventListener('message', (event) => {
   if (message.params.theme === hostTheme) return
   hostTheme = message.params.theme
   for (const listener of themeListeners) listener()
-})
+}
+
+if (embedded) window.addEventListener('message', onHostMessage)
 
 function subscribeTheme(listener: () => void) {
   themeListeners.add(listener)
@@ -217,6 +237,17 @@ export function postViewParams(params: ViewParams) {
   if (embedded) window.parent.postMessage({ method: VIEW_PARAMS_CHANGED, params: { params } }, window.location.origin)
 }
 
+export function useSelectedRefs(refs: readonly ComposeRef[] | null) {
+  const key = refs && JSON.stringify(refs.slice(0, COMPOSE_REFS_LIMIT))
+  useEffect(() => {
+    if (!embedded || key === null) return
+    const post = (refs: ComposeRef[]) =>
+      window.parent.postMessage({ method: VIEW_SELECTION, params: { refs } }, window.location.origin)
+    post(JSON.parse(key) as ComposeRef[])
+    return () => post([])
+  }, [key])
+}
+
 export function onViewParams(listener: (params: ViewParams) => void) {
   viewParamsListeners.add(listener)
   if (unclaimedViewParams) {
@@ -240,6 +271,25 @@ export function onHostHidden(listener: () => void) {
   return () => {
     hiddenListeners.delete(listener)
   }
+}
+
+function subscribeVisibility(listener: () => void) {
+  visibilityListeners.add(listener)
+  document.addEventListener('visibilitychange', listener)
+  return () => {
+    visibilityListeners.delete(listener)
+    document.removeEventListener('visibilitychange', listener)
+  }
+}
+
+export const isHostVisible = () => hostVisible && document.visibilityState !== 'hidden'
+
+export function useShownInHost() {
+  return useSyncExternalStore(subscribeVisibility, () => hostVisible)
+}
+
+export function useHostVisible() {
+  return useSyncExternalStore(subscribeVisibility, isHostVisible)
 }
 
 export function onComposeSent(listener: (params: ComposeSent['params']) => void) {
@@ -287,36 +337,6 @@ export function useHostModal(open: boolean, onDismiss: (reason: ModalDismissReas
   }, [open])
 }
 
-export async function composeInHost(params: ComposeParams) {
-  if (!embedded) throw new Error(NOT_EMBEDDED_MESSAGE())
-  const response = await requestHost({ method: VIEW_COMPOSE, id: nextId(), params })
-  if (!('result' in response)) throw new Error(response.error.message)
-}
-
-export async function updateModelContext(
-  text: string | null,
-  structuredContent: Record<string, unknown>,
-  summary: string,
-) {
-  if (!embedded) return
-  const response = await requestHost({
-    method: VIEW_UPDATE_MODEL_CONTEXT,
-    id: nextId(),
-    params: {
-      content: text ? [{ type: 'text' as const, text }] : [],
-      structuredContent,
-      ...(summary ? { summary } : {}),
-    },
-  })
-  if (!('result' in response)) throw new Error(response.error.message)
-}
-
-export async function openViewInHost(params: ViewOpenRequest['params']) {
-  if (!embedded) throw new Error(NOT_EMBEDDED_MESSAGE())
-  const response = await requestHost({ method: VIEW_OPEN, id: nextId(), params })
-  if (!('result' in response)) throw new Error(response.error.message)
-}
-
 async function resultFromHost(request: ViewRequest, timeoutMs?: number | null) {
   if (!embedded) throw new Error(NOT_EMBEDDED_MESSAGE())
   const response = await requestHost(request, timeoutMs)
@@ -324,8 +344,35 @@ async function resultFromHost(request: ViewRequest, timeoutMs?: number | null) {
   return response.result
 }
 
+export function composeInHost(params: ComposeParams) {
+  return resultFromHost({ method: VIEW_COMPOSE, id: nextId(), params })
+}
+
+export async function updateModelContext(
+  text: string | null,
+  structuredContent: Record<string, unknown> | undefined,
+  summary: string,
+) {
+  if (!embedded) return
+  await resultFromHost({
+    method: VIEW_UPDATE_MODEL_CONTEXT,
+    id: nextId(),
+    params: {
+      content: text ? [{ type: 'text' as const, text }] : [],
+      ...(structuredContent ? { structuredContent } : {}),
+      ...(summary ? { summary } : {}),
+    },
+  })
+}
+
+export async function openViewInHost(params: ViewOpenRequest['params']) {
+  await resultFromHost({ method: VIEW_OPEN, id: nextId(), params })
+}
+
 export async function delegateInHost(params: ViewDelegateRequest['params']) {
-  return ViewDelegateResult.parse(await resultFromHost({ method: VIEW_DELEGATE, id: nextId(), params }))
+  const parsed = ViewDelegateResult.safeParse(await resultFromHost({ method: VIEW_DELEGATE, id: nextId(), params }))
+  if (!parsed.success) throw new Error(copyOf(hostCopy).badReply)
+  return parsed.data
 }
 
 export async function openLinkInHost(url: string) {
@@ -340,4 +387,48 @@ export async function createProjectInHost() {
 export async function pickDirectoryInHost(params: ViewPickDirectoryRequest['params']) {
   const result = await resultFromHost({ method: VIEW_PICK_DIRECTORY, id: nextId(), params }, null)
   return 'path' in result ? result.path : null
+}
+
+export function closeInHost() {
+  if (embedded) window.parent.postMessage({ method: VIEW_CLOSE }, window.location.origin)
+}
+
+export function reportHeight(element: HTMLElement) {
+  if (!embedded) return () => {}
+  let last = -1
+  const post = () => {
+    const height = Math.ceil(element.getBoundingClientRect().height)
+    if (height === last) return
+    last = height
+    window.parent.postMessage({ method: VIEW_SIZE_CHANGED, params: { height } }, window.location.origin)
+  }
+  const observer = new ResizeObserver(post)
+  observer.observe(element)
+  post()
+  return () => observer.disconnect()
+}
+
+export type PageActionInput = Omit<Partial<PageAction>, 'id' | 'label' | 'icon'> &
+  Pick<PageAction, 'id' | 'label' | 'icon'>
+
+function postPageActions(actions: unknown) {
+  window.parent.postMessage({ method: VIEW_PAGE_ACTIONS, params: { actions } }, window.location.origin)
+}
+
+export function usePageActions(actions: readonly PageActionInput[] | null, onAction: (id: string) => void) {
+  const latest = useRef(onAction)
+  latest.current = onAction
+  const key = JSON.stringify(actions ?? [])
+  useEffect(() => {
+    if (embedded) postPageActions(JSON.parse(key))
+  }, [key])
+  useEffect(() => {
+    if (!embedded) return
+    const listener = (id: string) => latest.current(id)
+    pageActionListeners.add(listener)
+    return () => {
+      pageActionListeners.delete(listener)
+      postPageActions([])
+    }
+  }, [])
 }

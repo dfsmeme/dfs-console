@@ -123,7 +123,9 @@ function PanelName({ found, state, write }: { found: FoundPanel; state: Storyboa
   const cells = usePanelCells(state, write, true)
   return (
     <>
-      <span className="shrink-0 tabular-nums">{panelCode(at)}</span>
+      <span className="shrink-0 rounded-md bg-foreground px-1 font-semibold text-background text-xs tabular-nums leading-5">
+        {panelCode(at)}
+      </span>
       <span className="flex min-w-0 flex-1" data-testid="panel-name">
         <EditCell
           id={panel.id}
@@ -136,7 +138,7 @@ function PanelName({ found, state, write }: { found: FoundPanel; state: Storyboa
           fill
           className="flex-1"
         >
-          <Clamped full={false} lines={1} className="font-medium" testId="panel-name-text">
+          <Clamped full={false} lines={1} className="font-semibold" testId="panel-name-text">
             {panel.name}
           </Clamped>
         </EditCell>
@@ -231,7 +233,6 @@ export function PanelSide({
         </>
       }
     >
-      <ShotsLink shots={shots} className="w-fit text-muted-foreground" />
       <SinceSeen unread={sinceSeen} />
       <VersionBar
         versions={versions}
@@ -254,7 +255,13 @@ export function PanelSide({
           ))}
         </ul>
       ) : null}
-      <CommentBox target={panel.id} label={copy.thisPanel} onComment={onComment} onDone={() => {}} />
+      <CommentBox
+        target={panel.id}
+        label={copy.thisPanel}
+        extra={<ShotsLink shots={shots} />}
+        onComment={onComment}
+        onDone={() => {}}
+      />
       <Section title={copy.content} testId="side-content">
         <VersionText versions={versions} viewing={viewing} />
         <Field

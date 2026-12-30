@@ -29,11 +29,15 @@ export async function askAccess(
   projects: readonly CodexProject[],
   chosen: CodexProject | undefined,
   wanted: ProjectAccess,
+  leaving: string | null = null,
 ): Promise<Refusal | { project: CodexProject; access: ProjectAccess }> {
   const copy = say()
   const scope = copy.scopes[wanted.scope]
   const answer = await ask({
-    message: chosen ? copy.askOne(chosen.name, scope) : copy.askAny(scope),
+    message: [
+      chosen ? copy.askOne(chosen.name, scope) : copy.askAny(scope),
+      ...(leaving && wanted.scope !== 'read' ? [copy.askLeave(leaving)] : []),
+    ].join('\n'),
     requestedSchema: {
       type: 'object',
       properties: {

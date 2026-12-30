@@ -1,9 +1,10 @@
 import { Button } from '@dfs/ui/components/ui/button'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@dfs/ui/components/ui/collapsible'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
-import { Check, Copy, Pencil, Trash2 } from 'lucide-react'
+import { Check, ChevronRight, Copy, Pencil, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useArmed } from '@/lib/use-armed'
 import { captionText, IdeaText, type PublishIdea, type PublishingView, tagsText } from '../../../shared/publishing'
@@ -70,8 +71,21 @@ function IdeaForm({ idea, api, onDone }: { idea: PublishIdea; api: PublishingApi
   )
 }
 
-function IdeaRow({ idea, picked, api }: { idea: PublishIdea; picked: boolean; api: PublishingApi }) {
+function IdeaRow({
+  idea,
+  index,
+  picked,
+  initialOpen,
+  api,
+}: {
+  idea: PublishIdea
+  index: number
+  picked: boolean
+  initialOpen: boolean
+  api: PublishingApi
+}) {
   const copy = useCopy(publishingCopy)
+  const [open, setOpen] = useState(initialOpen)
   const [editing, setEditing] = useState(false)
   const [copied, setCopied] = useState<'title' | 'caption' | 'failed' | null>(null)
   const confirm = useArmed()
@@ -87,46 +101,54 @@ function IdeaRow({ idea, picked, api }: { idea: PublishIdea; picked: boolean; ap
     void api.change({ type: 'delete-idea', id: idea.id })
   }
   return (
-    <li
-      className={cn('flex flex-col gap-1.5 rounded-xl border p-3', picked && 'border-primary')}
-      data-testid="publish-idea"
-      data-picked={picked}
-    >
-      {editing ? (
-        <IdeaForm idea={idea} api={api} onDone={() => setEditing(false)} />
-      ) : (
-        <>
-          <p className="break-words font-medium text-sm">{idea.title}</p>
-          <p className="whitespace-pre-wrap break-words text-sm">{idea.copy}</p>
-          <p className="break-words text-muted-foreground text-xs">{tagsText(idea.tags)}</p>
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              variant={picked ? 'default' : 'outline'}
-              size="xs"
-              aria-pressed={picked}
-              onClick={() => void api.change({ type: 'pick-idea', id: picked ? null : idea.id })}
-            >
-              {picked ? <Check /> : null}
-              {picked ? copy.picked : copy.pick}
-            </Button>
-            {(['title', 'caption'] as const).map((part) => (
-              <Button key={part} variant="outline" size="xs" onClick={() => void copyText(part)}>
-                {copied === part ? <Check /> : <Copy />}
-                {copied === part ? copy.copied : part === 'title' ? copy.copyTitle : copy.copyCaption}
-              </Button>
-            ))}
-            <Button variant="ghost" size="xs" onClick={() => setEditing(true)}>
-              <Pencil />
-              {copy.edit}
-            </Button>
-            <Button variant={confirm.armed ? 'destructive' : 'ghost'} size="xs" onClick={remove}>
-              <Trash2 />
-              {confirm.armed ? confirm.label(copy.remove) : copy.remove}
-            </Button>
+    <li data-testid="publish-idea" data-picked={picked}>
+      <Collapsible open={open} onOpenChange={setOpen} className={cn('px-2', picked && 'bg-muted/55')}>
+        <div className="flex items-center gap-2 py-2">
+          <CollapsibleTrigger className="group flex flex-1 min-w-0 cursor-pointer items-start gap-2 rounded-sm py-1 text-start text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90" />
+            <span className="font-mono tabular-nums text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
+            <span className="min-w-0 break-words">{idea.title}</span>
+          </CollapsibleTrigger>
+          <Button
+            variant={picked ? 'default' : 'outline'}
+            size="xs"
+            aria-pressed={picked}
+            onClick={() => void api.change({ type: 'pick-idea', id: picked ? null : idea.id })}
+          >
+            {picked ? <Check /> : null}
+            {picked ? copy.picked : copy.pick}
+          </Button>
+        </div>
+        <CollapsiblePanel keepMounted>
+          <div className="flex flex-col gap-2 pb-3 @[32rem]/options:ps-12">
+            {editing ? (
+              <IdeaForm idea={idea} api={api} onDone={() => setEditing(false)} />
+            ) : (
+              <>
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{idea.copy}</p>
+                <p className="break-words text-muted-foreground text-xs">{tagsText(idea.tags)}</p>
+                <div className="flex flex-wrap items-center gap-1">
+                  {(['title', 'caption'] as const).map((part) => (
+                    <Button key={part} variant="outline" size="xs" onClick={() => void copyText(part)}>
+                      {copied === part ? <Check /> : <Copy />}
+                      {copied === part ? copy.copied : part === 'title' ? copy.copyTitle : copy.copyCaption}
+                    </Button>
+                  ))}
+                  <Button variant="ghost" size="xs" onClick={() => setEditing(true)}>
+                    <Pencil />
+                    {copy.edit}
+                  </Button>
+                  <Button variant={confirm.armed ? 'destructive' : 'ghost'} size="xs" onClick={remove}>
+                    <Trash2 />
+                    {confirm.armed ? confirm.label(copy.remove) : copy.remove}
+                  </Button>
+                </div>
+                {copied === 'failed' ? <p className="text-destructive-foreground text-xs">{copy.copyFailed}</p> : null}
+              </>
+            )}
           </div>
-          {copied === 'failed' ? <p className="text-destructive-foreground text-xs">{copy.copyFailed}</p> : null}
-        </>
-      )}
+        </CollapsiblePanel>
+      </Collapsible>
     </li>
   )
 }
@@ -135,9 +157,16 @@ export function Ideas({ view, api }: { view: PublishingView; api: PublishingApi 
   const copy = useCopy(publishingCopy)
   if (!view.ideas.length) return <p className="text-muted-foreground text-xs">{copy.noIdeas}</p>
   return (
-    <ul className="grid gap-2 @4xl/renders:grid-cols-2">
-      {view.ideas.map((idea) => (
-        <IdeaRow key={idea.id} idea={idea} picked={idea.id === view.picked} api={api} />
+    <ul className="@container/options -mx-2 divide-y">
+      {view.ideas.map((idea, index) => (
+        <IdeaRow
+          index={index}
+          initialOpen={view.picked ? idea.id === view.picked : index === 0}
+          key={idea.id}
+          idea={idea}
+          picked={idea.id === view.picked}
+          api={api}
+        />
       ))}
     </ul>
   )

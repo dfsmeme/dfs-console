@@ -119,7 +119,7 @@ function AgentTools({ setup }: { setup: OnboardingState }) {
 export function OnboardingItemRow({
   item,
   setup,
-  className = 'px-4',
+  className = 'gap-3 px-4 py-3',
   onManage,
 }: {
   item: OnboardingItem
@@ -135,13 +135,13 @@ export function OnboardingItemRow({
   const detail =
     id === 'assistant' ? null : id === 'npm' ? (missing.length ? copy.npm(missing.join(' / ')) : null) : copy[id]
   return (
-    <div className={`flex gap-3 py-3 ${className}`} data-onboarding-item={item.id} data-ok={item.ok}>
+    <div className={`flex ${className}`} data-onboarding-item={item.id} data-ok={item.ok}>
       <div className="pt-1">
         <ItemIcon item={item} />
       </div>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <div className="flex flex-wrap items-baseline gap-x-2 wrap-anywhere text-sm">
             <h3 className="font-medium">{item.name}</h3>
             {item.found ? (
               <span className="text-muted-foreground">

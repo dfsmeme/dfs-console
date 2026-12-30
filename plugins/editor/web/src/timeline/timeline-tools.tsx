@@ -29,15 +29,19 @@ export function toolsPlan(
   language: Language,
   scanning = false,
 ) {
-  const all = new Set(tools.map((tool) => tool.id))
   const plain = tools.length * BUTTON
-  const labeled = tools.filter((tool) => tool.labeled).length
-  const full = plain + labeled * (LABELED[language] - BUTTON) + (scanning ? SCAN_STATUS : 0)
-  if (width >= full) return { inline: all, labels: true }
-  if (width >= plain) return { inline: all, labels: false }
-  const room = Math.max(0, Math.floor(width / BUTTON) - 1)
-  const kept = [...tools].sort((a, b) => a.rank - b.rank).slice(0, room)
-  return { inline: new Set(kept.map((tool) => tool.id)), labels: false }
+  const priority = [...tools].sort((a, b) => a.rank - b.rank)
+  const room = width >= plain ? tools.length : Math.max(0, Math.floor(width / BUTTON) - 1)
+  const inline = new Set(priority.slice(0, room).map((tool) => tool.id))
+  const spare = width - plain - (scanning ? SCAN_STATUS : 0)
+  const count = Math.max(0, Math.floor(spare / (LABELED[language] - BUTTON)))
+  const labels = new Set(
+    priority
+      .filter((tool) => tool.labeled)
+      .slice(0, count)
+      .map((tool) => tool.id),
+  )
+  return { inline, labels, showStatus: spare >= 0 }
 }
 
 export const TimelineTools = memo(function TimelineTools({
@@ -61,15 +65,15 @@ export const TimelineTools = memo(function TimelineTools({
     return () => observer.disconnect()
   }, [slot])
   if (!slot) return null
-  const { inline, labels } = toolsPlan(width, tools, language, !!status)
+  const { inline, labels, showStatus } = toolsPlan(width, tools, language, !!status)
   const folded = tools.filter((tool) => !inline.has(tool.id))
   return createPortal(
     <>
-      {labels ? status : null}
+      {showStatus ? status : null}
       {tools
         .filter((tool) => inline.has(tool.id))
         .map((tool) => {
-          const text = labels && tool.labeled ? tool.label : null
+          const text = labels.has(tool.id) ? tool.label : null
           return (
             <Hint key={tool.id} label={tool.hint} hidden={!!text && tool.hint === tool.label}>
               {tool.pressed === undefined ? (

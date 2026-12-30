@@ -26,7 +26,7 @@ skills/<名字>/SKILL.md 给助手的 skill：『做设计』（shotlist-design�
 server/launch.ts       入口（`@dfs/plugin-server/launch`）：只清理的方式进 delete-only.ts，平时进 main.ts
 @dfs/plugin-server/config、project-files  数据目录、缓存目录、工作台地址、项目 ID、项目文件与视频工程
 server/main.ts         启动：开库，拼起服务，请求交给 `@dfs/plugin-server/front`；页面读 dist/，开发模式用包里的 dev-pages.ts
-server/db.ts           库 shotlist.db：整张表、镜头和动效的历史、撤销一轮的差别、看过的版本
+server/db.ts           库 shotlist.db（读写在 `@dfs/plugin-server/project-store`，这里定表名和内容）：整张表、镜头和动效的历史、撤销一轮的差别、看过的版本
 server/ops.ts          镜头和动效的操作：整组成功或整组不写、对版本、自动起 ID、动效的范围检查
 server/records.ts 和 @dfs/plugin-server/records  整张表拆成一条条记录（表、镜头、动效）：比差别、倒回去、合并几次差别
 server/service.ts      拼起来：状态（向分镜表取口播、算对不上的句和没盖住的接缝）、写入、撤销、退回、截图、给别的插件的 api/shots

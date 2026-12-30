@@ -8,6 +8,7 @@ export function handOffCard(asset: CardSource, projectId: string) {
   return {
     ...assetCard(asset, projectId),
     source: assetSource(asset.id),
+    refs: [{ kind: 'asset' as const, id: asset.id }],
     preview: assetPreview(asset),
   }
 }

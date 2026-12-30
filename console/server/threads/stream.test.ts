@@ -2,15 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ThreadStreamMessage, ThreadSummary } from '../../shared/api.ts'
 import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE, threadEventsPath } from '../../shared/event-stream.ts'
 import { issuePairingCode } from '../pairing-codes.ts'
-import {
-  FakeProvider,
-  makeVideoRepo,
-  openEventClient,
-  pairCookie,
-  startTestConsole,
-  type TestConsole,
-  until,
-} from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { FakeProvider, makeVideoRepo, openEventClient, pairCookie, until } from '../testing.ts'
 import { parseSeq, ThreadEventBus } from './stream.ts'
 
 let c: TestConsole

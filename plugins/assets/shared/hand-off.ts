@@ -64,13 +64,17 @@ export function readLines(asset: Pick<CardSource, 'media' | 'info'>) {
   ]
 }
 
+export function projectPaths(asset: Pick<CardSource, 'usedBy'>, projectId: string | null) {
+  return asset.usedBy.filter((use) => use.projectId === projectId).map((use) => use.path)
+}
+
 export function assetCard(asset: CardSource, projectId: string | null): AssetCard {
   const say = copyOf(handOffAgentText)
   const timed = asset.media === 'video' || asset.media === 'audio'
   const visual = asset.media === 'video' || asset.media === 'image'
   const duration = timed ? formatDuration(asset.duration) : null
   const resolution = visual ? formatResolution(asset.width, asset.height) : null
-  const paths = asset.usedBy.filter((use) => use.projectId === projectId).map((use) => use.path)
+  const paths = projectPaths(asset, projectId)
   const origin = originText(asset, asset.projectNamesKnown)
   const lines = [
     say.intro(asset.name),

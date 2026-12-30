@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HANDOFF_CARD_LIMIT } from '../../shared/api.ts'
-import { FakeProvider, makeVideoRepo, pairCookie, startTestConsole, type TestConsole } from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { FakeProvider, makeVideoRepo, pairCookie } from '../testing.ts'
 
 let c: TestConsole
 let cookie: string

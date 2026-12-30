@@ -4,7 +4,7 @@ import { httpsOrigin, WORKBENCH_ACTION, WORKBENCH_LINK_ACTION, workbenchActions 
 import { EMBED_COOKIE, SESSION_COOKIE } from './cookies.ts'
 import { EMBED_CODE_TTL_MS, EMBED_DEVICES_LIMIT, EmbedCodes, embedUrl } from './embed.ts'
 import { consumePairingCode } from './pairing-codes.ts'
-import { startTestConsole, type TestConsole } from './testing.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
 
 let c: TestConsole
 
@@ -101,6 +101,9 @@ describe('给 Codex 插件的本机接口', () => {
       projects: [{ id: 'prj_1', name: 'AI 工具实测' }],
     })
     expect(httpsOrigin('https://desk.example.ts.net/')).toBe('https://desk.example.ts.net')
+    const origin = httpsOrigin('https://desk.example.ts.net:9012/')
+    expect(origin).toBe('https://desk.example.ts.net:9012')
+    expect(linkOf({ kind: 'embed' }, origin).url).toContain(`${origin}/embed#token=`)
     expect(httpsOrigin('http://127.0.0.1:9010')).toBeNull()
   })
 

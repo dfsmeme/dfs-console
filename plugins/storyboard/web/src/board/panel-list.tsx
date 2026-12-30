@@ -204,7 +204,7 @@ const PanelRow = memo(function PanelRow({
     <li
       ref={row}
       className={cn(
-        'panel-row board-row panel-columns relative min-w-0 rounded-xl text-sm data-unread:before:w-[3px]',
+        'panel-row board-row panel-columns relative min-w-0 rounded-md text-sm data-unread:before:w-[3px]',
         ROW_STATES,
       )}
       id={`panel-${panel.id}`}
@@ -274,7 +274,7 @@ const PanelRow = memo(function PanelRow({
           </span>
         ) : null}
       </div>
-      <div className="panel-visual flex min-w-0 flex-col">
+      <div className="panel-visual flex min-w-0 flex-col text-foreground/85">
         <EditCell {...cell} field="visual" value={panel.visual} empty={copy.visual} fill testId="row-visual">
           <Clamped full={full}>{panel.visual}</Clamped>
         </EditCell>
@@ -287,7 +287,7 @@ const PanelRow = memo(function PanelRow({
           onLink={cells.disabled ? null : () => onDialog({ kind: 'materials', panel: panel.id, choose: true })}
         />
       </div>
-      <div className="panel-notes flex min-w-0 flex-col text-muted-foreground">
+      <div className="panel-notes flex min-w-0 flex-col text-foreground/70">
         <EditCell {...cell} field="notes" value={panel.notes} empty={labels.addNote} fill testId="row-notes">
           <Clamped full={full}>
             {panel.notes ? <span className="panel-note-label me-2">{copy.notes2}</span> : null}

@@ -4,11 +4,6 @@ export const opsCopy = bilingual({
   zh: {
     owner: '负责人',
     agent: '助手',
-    needField: (op: string | number | null | undefined, field: string | number | null | undefined) =>
-      `${op} 要给 ${field}`,
-    badFormat: (what: string | number | null | undefined) => `${what} 的格式不对`,
-    whatIssues: (what: string | number | null | undefined, value: string | number | null | undefined) =>
-      `${what}：${value}`,
     segment: '起止',
     noPanel: (id: string | number | null | undefined) => `分镜表中不存在分镜 ${id}`,
     changedBy: (what: string | number | null | undefined, by: string | number | null | undefined) =>
@@ -51,11 +46,6 @@ export const opsCopy = bilingual({
   en: {
     owner: 'the owner',
     agent: 'the agent',
-    needField: (op: string | number | null | undefined, field: string | number | null | undefined) =>
-      `${op} needs ${field}`,
-    badFormat: (what: string | number | null | undefined) => `${what} has the wrong format`,
-    whatIssues: (what: string | number | null | undefined, value: string | number | null | undefined) =>
-      `${what}: ${value}`,
     segment: 'Start and end',
     noPanel: (id: string | number | null | undefined) => `Panel ${id} isn't in the storyboard`,
     changedBy: (what: string | number | null | undefined, by: string | number | null | undefined) =>

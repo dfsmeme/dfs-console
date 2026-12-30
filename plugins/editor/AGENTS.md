@@ -13,7 +13,7 @@
 | `pnpm typecheck` | 检查 server、web 和 Service Worker（`web/sw/`）的类型 |
 | `pnpm build` | 类型检查后用 Vite 打包 web，产物供工作台日常打开插件使用 |
 | `pnpm build:release` | 打发布版的界面（`--mode release`）：打包变量关掉 Remotion，界面里 `remotion`、`@remotion/*` 的引用换成空壳（`scripts/without-remotion.ts`），打完查一遍没有 Remotion 的代码（`scripts/check-release.ts`） |
-| `pnpm test` | 跑 `server/`、`web/src/`、`web/sw/`、`scripts/` 下的 vitest 测试，自用版、发布版（`--mode release`）各一遍 |
+| `pnpm test` | 跑 `server/`、`web/src/`、`web/sw/`、`scripts/` 下的 vitest 测试，先按自用版跑全套，再按发布版（`--mode release`）跑加载过打包变量的和还没有加载记录的 |
 
 由工作台启动时按 `manifest.json`：`tsx server/launch.ts --repo … --port … --base /projects/<项目>/plugins/editor/`，环境变量 `DFS_PLUGIN_TOKEN` 给令牌、`DFS_PLUGIN_HOST_URL` 给工作台的地址（经它调素材插件和分镜插件，`docs/specs/editor.md` 的"素材清单""时间线"）；这时只认请求头 `x-dfs-plugin-token`，不发 Cookie、不打印令牌，读完就从环境变量里删掉，子进程（tsc、ffmpeg、装依赖）拿不到。
 
@@ -51,7 +51,7 @@ server/media-info.ts 素材信息：ffprobe 读时长、分辨率、有没有画
 server/waveform.ts   波形：ffmpeg 解成单声道 f32，每 10 毫秒一个峰值，缓存
 server/thumbnails.ts 缩略图：一次请求抽一条（每张单独 seek，横着拼），有压缩版时从压缩版抽，缓存
 server/media-jobs.ts 波形和缩略图共用的 ffmpeg 队列（同时 2 个，同一个 key 合并）
-server/local-cache.ts 本地缓存的服务端：把 web/sw/ 打成 sw.js 并返回，核对接口（向自己的 /static/ 发 HEAD 取 ETag）
+server/local-cache.ts 本地缓存的服务端：返回 sw.js（构建版读 dist/remotion/，开发模式从 web/sw/ 现打，打包在 scripts/service-worker.ts），核对接口（向自己的 /static/ 发 HEAD 取 ETag）
 server/static.ts     public 和工程里文件的路径校验（不出那个目录、不经软链接出去）、Range、ETag
 server/mcp.ts        给助手的工具（MCP，只在由工作台启动时开）：grab_frames（说明、参数、返回格式；怎么截在 agent-frames.ts：按对话找工作树、找镜头、排队，各种工程怎么截在 climb/stills.ts），跟着项目的 add_asset（新加进清单的带建成声明），参数校验和返回格式；出片的工具在 renders/tools.ts，量化检查的在 checks/tool.ts
 server/renders/      出片（跟着项目，main.ts 起一个）：出片进程 runner.ts（Node 直接跑，跑引擎、统一响度、放好成片，写进度文件），它和剪辑共用的任务和进度格式（job.ts）、引擎的参数、HyperFrames 进度行的对法、响度两遍的参数（engine-args.ts，和 runner.ts、job.ts 一样只用能直接擦掉的类型），工程能不能出、用哪个命令、根合成的尺寸（engine.ts），独立进程组起它、看活着没有、结束整个进程树（process.ts），轮次和默认成片名（names.ts），日志的最后几行（log-tail.ts），估计还要多久（eta.ts），工程版本和指纹（revision.ts），出片记录、正在出的、上次的出片要求、收尾、存进素材库（manager.ts），失败原因（failures.ts），量成片（media.ts），经工作台调素材库、保活（host.ts），接口和发成片文件（routes.ts），给助手的工具（tools.ts）
@@ -83,14 +83,14 @@ web/                 Vite + React 页面，@ 指向 web/src
   src/climb/         爬坡：对比窗口（climb-app.tsx，地址 climb）、两轮来回切着播（round-player.tsx）、配对截帧和问题对到哪一帧、默认看哪两轮、交给助手的卡片（climb.ts）、顶栏和标尺的"爬坡"（climb-action.tsx）
   src/local-cache/   本地缓存的页面这一侧：按 site 起（Remotion 注册 Service Worker，HyperFrames 不注册）、打开时核对、下载队列和淘汰（downloader.ts）、读出存好的文件交给隔离框、大小的写法（format.ts）
   src/hyperframes/   网页工程和 HyperFrames 工程的页面：隔离框的播放器（frame-player.ts，网页工程用 web-player.ts）、点选（frame-pick.ts 核对守卫的回话、交给服务端的位置线索、层；frame-picker.ts）、素材交接的路径和版本（frame-media.ts）、它的本地缓存（frame-cache.ts）、时间线（运行时的片段排成轨道 timeline-message.ts，取代码位置和文件长度 use-frame-tracks.ts）、工程目录当作 public 的那份工程信息（frame-project.ts）、查看文件（frame-viewer.tsx）、出错
-  src/lib/host.ts    嵌在工作台里时收工作台的消息（主题、视图布局（view-layout.ts）、可见、视图参数），发 ui/compose、ui/open-view 给工作台并等回复
+  src/lib/host.ts    和工作台的消息往来用 `@dfs/ui/lib/host`，这里只留剪辑自己的：视图参数的旁听和同一轮订阅都能领到、交给助手时带上当前位置、单独打开时的说法
   src/lib/media-site.ts  文件信息、波形、缩略图、文件列表的接口按引擎拼（Remotion 的 api/，HyperFrames 的 api/hyperframes/<目录>/）
   src/lib/app-url.ts  插件前缀下的地址；工作台给的归属（地址里的 ?owner=，载入时读一次），按它记播放位置
   src/lib/limit.ts   同时最多跑几个请求（时间线取文件长度用）
   src/lib/context-menu.ts  右键菜单的规矩：浏览器自己的菜单什么时候出（blockBrowserMenus、keepsBrowserMenu，按事件所在的文档判断，预览的 iframe 里也能用）、灰掉原因的提示放哪；菜单键、长按、挪开距离用 `@dfs/ui/lib/context-menu`
   src/lib/clipboard.ts  复制路径和结果的提示条（复制本身用 `@dfs/ui/lib/clipboard`）
   src/index.css      先引 `@dfs/ui/theme.css`（coss 的主题、字体、base 层），再引 `editor-theme.css`
-  src/editor-theme.css  剪辑自己多的变量（时间线各轨道的颜色 `--track-*`、画面上选择框的选中色 `--selection`、进度条上用到的几段 `--used-range`），用 coss 的调色板定，亮暗两套；滚动条；按视图布局（`<html>` 的 `data-view-layout`）认的 `sm`、`max-sm` 变体
+  src/editor-theme.css  剪辑自己多的变量（时间线各轨道的颜色 `--track-*`、画面上选择框的选中色 `--selection`、进度条上用到的几段 `--used-range`），用 coss 的调色板定，亮暗两套；滚动条；按视图布局（`<html>` 的 `data-layout`）认的 `sm`、`max-sm` 变体
   src/components/    用 coss 组件拼的几个小件：语气对徽标和字色（tone.tsx）、带提示的按钮（hint.tsx，按钮禁用时套一层 span 接悬停）、选择框（compact-select.tsx）、分段控件接单选（segmented-choice.tsx）、面板里一块一层边框的分区（section-frame.tsx，coss 的 Frame 改成不套卡片）、视频的进度条（media-bar.tsx，细轨道、用到的段、线加圆点的播放头，查看文件和单独预览共用；素材插件的播放控件照它的样子另写一份）、整块的空和载入中（area-empty.tsx，中心在 40%；载入中过 300ms 还没好才画，lib/loading-delay.ts）、整块的出错（area-failure.tsx，连不上、打不开时照空状态的样子，带"再试一次"）、原因下面的"详情"（failure-detail.tsx）、只在 / 后面折行的路径（path-text.tsx，拆段和把前后的字连上在 lib/path-pieces.ts）、右键菜单的弹出和开关（page-menu.tsx：`data-page-menu` 标出有菜单的东西，右键、菜单键、长按、关）和菜单的标题、一行（menu-parts.tsx）
 vite.config.ts       root 是 web/，打包输出到 dist/；react、react-dom、remotion、@remotion/player 只用 editor 的一份
 tsconfig.sw.json     web/sw/ 用 WebWorker 的类型单独检查
@@ -106,7 +106,7 @@ vitest.config.ts     收 server/、scripts/、web/src/ 和 web/sw/ 下的 *.test
 - 颜色只用主题变量（`@dfs/ui/theme.css` 和 `web/src/editor-theme.css`），亮色和暗色都要成立；表示视频画面的区域可以用固定颜色。剪辑要多的颜色加在 `editor-theme.css`，和包里同名的变量不改名
 - 界面文字用中文，标识符用英文，对照见 `docs/glossary.md`
 - 界面组件用 coss ui（`docs/decisions/0037`、`0059`）：coss 有的一律用 `@dfs/ui/components/ui/` 里的，不自己写；主题、语言、事件流、弹框告诉工作台、全屏和全屏按钮、拖文件的保护、剪贴板、路径的拆段、载入的延迟这些通用件也从 `@dfs/ui` 引用（`packages/ui/AGENTS.md`），不另写一份；要改就改包。组合组件用 `render` 属性（coss 的 Button 用 `useRender`，渲染成链接不用加别的）。coss 的 Input、Textarea 的 `className` 给的是外面那层，里面输入框的样式用 `size` 或 `*:` 写
-- coss 组件的大小（手机尺寸更高、字更大）看 `<html>` 的 `data-view-layout`：嵌在工作台里时 `lib/host.ts` 按工作台给的视图布局写它（没收到时 `desktop`），单独打开时不写、按视口 768px 分（和工作台的手机布局一样）；`sm`、`max-sm` 两个变体在 `editor-theme.css` 里改成认它，不要用 Tailwind 原来的视口断点写尺寸。剪辑自己的排布按容器查询和 `editor/layout.ts` 的宽度，不看布局
+- coss 组件的大小（手机尺寸更高、字更大）看 `<html>` 的 `data-layout`：嵌在工作台里时 `@dfs/ui/lib/host` 按工作台给的视图布局写它（没收到时 `desktop`），单独打开时不写、按视口 768px 分（和工作台的手机布局一样）；`sm`、`max-sm` 两个变体在 `editor-theme.css` 里改成认它，不要用 Tailwind 原来的视口断点写尺寸。剪辑自己的排布按容器查询和 `editor/layout.ts` 的宽度，不看布局
 - 按钮、开关的说明用 `components/hint.tsx` 的 Hint，不写 `title`：coss 的按钮禁用后 `pointer-events: none`，`title` 和直接套的 Tooltip 都看不到；Hint 遇到禁用的子元素会套一层 span 接悬停，提示里写为什么不能点
 - 右键菜单一律用 `components/page-menu.tsx`（给东西加 `menuTarget(...)`，菜单项用 `menu-parts.tsx` 的 MenuRow），时间线的素材块除外（`use-clip-menu.ts` 在滚动层上听）；浏览器自己的菜单什么时候出只在 `lib/context-menu.ts` 判断，不要在别处 `preventDefault` 掉 `contextmenu` 或另写一套
 - 开关类的按钮（看原片、选择、循环、交给助手的操作）用 Toggle 的 `pressed`/`onPressedChange`，不用 `aria-pressed` 自己画按下的样子

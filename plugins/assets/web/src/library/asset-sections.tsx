@@ -61,14 +61,14 @@ export function SectionTitle({
       onClick={() => onToggle(kind)}
       data-asset-section={kind}
       className={cn(
-        'flex w-fit cursor-pointer items-center gap-1.5 rounded-md font-medium text-muted-foreground text-xs leading-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+        'flex w-fit cursor-pointer items-center gap-1.5 rounded-md font-medium text-foreground text-sm leading-5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
     >
       <Chevron className="size-3.5 shrink-0" aria-hidden="true" />
       <KindDot kind={kind} />
       <span>{copyOf(ASSET_KIND_LABELS)[kind]}</span>
-      <span className="tabular-nums">{count}</span>
+      <span className="text-muted-foreground text-xs tabular-nums">{count}</span>
     </button>
   )
 }

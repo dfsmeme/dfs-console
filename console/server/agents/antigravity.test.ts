@@ -2,11 +2,12 @@ import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync } from 'no
 import { join } from 'node:path'
 import { ambientLanguage, setAmbientLanguage, TOOL_WRITES_HEADER } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ApprovalRequest, PermissionMode, ThreadItem } from '../../shared/api.ts'
+import type { ApprovalRequest, PermissionMode } from '../../shared/api.ts'
 import { deferred } from '../deferred.ts'
 import type { AgentMcpServer } from '../plugins/agent-tools.ts'
 import { PluginTurnUndo } from '../plugins/turn-undo.ts'
-import { echoPlugin, makeVideoRepo, pairCookie, startTestConsole, tempDir, until, writeText } from '../testing.ts'
+import { startTestConsole } from '../test-console.ts'
+import { echoPlugin, makeVideoRepo, pairCookie, recordingSink, tempDir, until, writeText } from '../testing.ts'
 import {
   AGY_ENV,
   AGY_INSTALL_HINT,
@@ -33,7 +34,7 @@ import {
 import { type CodexProcess, JsonLineRpc, type RpcHandlers } from './codex-rpc.ts'
 import { buildSessionConfig, type SessionConfig } from './session-config.ts'
 import type { AgentSkills } from './skills.ts'
-import type { AgentSink, ApprovalAnswer, ToolImageData, TurnOutcome } from './types.ts'
+import type { ApprovalAnswer } from './types.ts'
 
 type Fields = Record<string, unknown>
 type Recorded = { notification?: string; request?: string; response?: string; params?: Fields; result?: Fields }
@@ -130,30 +131,6 @@ function responder(prompts: { resolve: (value: Fields) => void }[] = [], opening
         return {}
     }
   }
-}
-
-function recordingSink(
-  answer: (request: ApprovalRequest) => ApprovalAnswer = () => ({ decision: 'accept', feedback: null }),
-) {
-  const items = new Map<string, ThreadItem>()
-  const approvals: { itemId: string | null; request: ApprovalRequest }[] = []
-  const outcomes: TurnOutcome[] = []
-  const sessions: string[] = []
-  const images: ToolImageData[] = []
-  const sink: AgentSink = {
-    item: (itemId, item) => items.set(itemId, item),
-    approval: async (itemId, request) => {
-      approvals.push({ itemId, request })
-      return answer(request)
-    },
-    image: (image) => {
-      images.push(image)
-      return { hash: `h${images.length}`, mimeType: image.mimeType, caption: image.caption }
-    },
-    providerSession: (id) => sessions.push(id),
-    turnEnded: (outcome) => outcomes.push(outcome),
-  }
-  return { sink, items, approvals, outcomes, sessions, images }
 }
 
 let bin: ReturnType<typeof tempDir>
@@ -1061,8 +1038,6 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
   const cases = modes.flatMap(
     (mode) =>
       [
-        { mode, language: 'zh', legacy: false, runs: ['plain'], permit: true, shared: false },
-        { mode, language: 'zh', legacy: false, runs: ['suffix'], permit: true, shared: false },
         { mode, language: 'zh', legacy: false, runs: ['plain', 'suffix'], permit: true, shared: false },
         { mode, language: 'en', legacy: true, runs: ['plain', 'suffix'], permit: true, shared: false },
       ] as const,

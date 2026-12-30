@@ -26,6 +26,8 @@ describe('Codex 里的 DFS 页面', () => {
   })
 
   it('没有 HTTPS 地址时不要网络权限，也不放行任何外部页面', () => {
+    const custom = 'https://desk.example.ts.net:9012'
+    expect(workbenchPageMeta(custom).ui.csp.frameDomains).toEqual([custom])
     expect(workbenchPageMeta(null).ui.csp).toEqual({ frameDomains: [], resourceDomains: ['blob:'] })
     expect(workbenchPageMeta(null)['openai/ui']).toEqual({ availableDisplayModes: ['fullscreen'] })
     expect(workbenchPageMeta('https://desk.example.ts.net').ui.csp.frameDomains).toEqual([

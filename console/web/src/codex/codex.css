@@ -3,6 +3,8 @@
 @import "@dfs/ui/theme.css";
 
 @source "./";
+@source "../components/shell/page-actions.tsx";
+@source "../components/view-modal-shade.tsx";
 
 @theme {
   --breakpoint-sm: 0rem;

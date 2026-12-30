@@ -134,7 +134,7 @@ describe('Windows 安装程序', () => {
         const paths = `"$INSTDIR\\versions\\${current}\\node\\node.exe" "$INSTDIR\\versions\\${current}\\app\\console\\dist-release\\service.js"`
         expect(text).toContain(`${paths} setup --prefix "$INSTDIR"`)
         expect(cmd).toContain(`${paths} %*`)
-        const argv = ['--trial', '试用 包.dfs-trial']
+        const argv = ['--login', '中文 参数']
         const result = spawnSync(process.execPath, [launcher, ...argv], { encoding: 'utf8', env: { PATH: '' } })
         expect(result.status).toBe(code ?? 0)
         expect(JSON.parse(result.stdout)).toEqual({ build, prefix, argv })
@@ -195,13 +195,18 @@ describe('Windows 安装程序', () => {
     expect(text).toMatch(/\$\{If\} \$R3 != \$R1\n\s+\$\{AndIf\} \$R3 != "\$R1\\"/)
   })
 
-  it('.dfs-trial 用户级关联到启动器的 --trial', () => {
+  it('不再关联 .dfs-trial；重装和卸载都只清掉自己以前写的关联', () => {
     const text = script()
-    expect(text).toContain('WriteRegStr HKCU "Software\\Classes\\.dfs-trial" "" "DfsConsole.Trial"')
-    expect(text).toContain(
-      `WriteRegStr HKCU "Software\\Classes\\DfsConsole.Trial\\shell\\open\\command" "" '"$INSTDIR\\launcher\\dfs-console.exe" "$INSTDIR\\launcher\\launch.cjs" --trial "%1"'`,
-    )
-    expect(text).toContain("System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'")
+    expect(text).not.toMatch(/WriteRegStr HKCU "Software\\Classes/)
+    expect(text).not.toContain('--trial')
+    for (const section of ['Install', 'Uninstall'] as const) {
+      const body = sectionOf(text, section)
+      expect(body).toMatch(
+        /ReadRegStr \$0 HKCU "Software\\Classes\\\.dfs-trial" ""\n\s+\$\{If\} \$0 == "DfsConsole\.Trial"\n\s+DeleteRegKey HKCU "Software\\Classes\\\.dfs-trial"\n\s+\$\{EndIf\}/,
+      )
+      expect(body).toContain('DeleteRegKey HKCU "Software\\Classes\\DfsConsole.Trial"')
+      expect(body).toContain("System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'")
+    }
   })
 
   it('卸载项写在用户的注册表', () => {

@@ -22,6 +22,7 @@ export function useListFocus(
   placeOf: (id: string) => RowPlace | null,
   reveal: Reveal | null,
   onKeyDown: (event: KeyboardEvent) => void,
+  stickyHeight = 0,
 ) {
   const latest = useRef({ blocks, placeOf, onKeyDown })
   latest.current = { blocks, placeOf, onKeyDown }
@@ -38,8 +39,8 @@ export function useListFocus(
     if (!node || !viewport || !place || !block) return
     const span = spanIn(node, viewport)
     const row = { top: rowTop(latest.current.blocks, place), height: block.rowHeight }
-    const target = scrollToShow(span, row, centered)
-    if (target !== null) viewport.scrollTop += target - span.top
+    const target = scrollToShow({ ...span, top: span.top + stickyHeight }, row, centered)
+    if (target !== null) viewport.scrollTop += target - span.top - stickyHeight
   }).current
 
   const rowOf = (id: string) => box.current?.querySelector<HTMLElement>(`[data-asset="${CSS.escape(id)}"]`) ?? null

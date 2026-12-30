@@ -32,6 +32,18 @@ function checkOwner() {
   if (holder?.instanceId !== instance || !processAlive(holder.pid)) throw new Error(copyOf(databaseCopy).occupied)
 }
 
+export function transaction<T>(db: DatabaseSync, run: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = run()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
 export function openPluginDatabase(file: string, id: PluginDatabase, upgrade: (db: DatabaseSync) => void) {
   const memory = file === ':memory:'
   const { version, name } = pluginFormats[id]

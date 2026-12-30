@@ -12,16 +12,8 @@ import {
 } from '../../shared/api.ts'
 import { Checkpoints } from '../checkpoints/checkpoints.ts'
 import type { PluginTurnReport, PluginTurnSource } from '../plugins/turn-undo.ts'
-import {
-  FakeProvider,
-  type FakeSession,
-  makeVideoRepo,
-  pairCookie,
-  startTestConsole,
-  type TestConsole,
-  until,
-  writeText,
-} from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { FakeProvider, type FakeSession, makeVideoRepo, pairCookie, until, writeText } from '../testing.ts'
 import { UNDO_CONFIRM_MESSAGE, UNDO_CONFLICT_MESSAGE } from './conversations.ts'
 
 const EXPORT = 'remotion/src/storyboard.json'

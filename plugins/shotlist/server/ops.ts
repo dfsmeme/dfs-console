@@ -16,24 +16,26 @@ import {
   semicolon,
   shotListIssues,
 } from '@dfs/contracts'
+import {
+  freshId,
+  type Op,
+  OpError,
+  type OpsFailed,
+  only,
+  opsFailed,
+  parsed,
+  record,
+  text,
+} from '@dfs/plugin-server/ops'
 import { sameJsonValue } from '@dfs/plugin-server/records'
 import { opsCopy } from './copy/ops.ts'
 import type { MotionVersion, ShotVersion } from './db.ts'
 import { cleanFrameHtml, frameRefs, replaceFrameRef, setFrameImage, setFrameText } from './frame-html.ts'
 
-export type Op = Record<string, unknown> & { op: string }
-
 export interface OpsDone {
   ok: true
   list: ShotList
   removed: string[]
-}
-
-export interface OpsFailed {
-  ok: false
-  error: string
-  conflict: boolean
-  target: string | null
 }
 
 export type OpsResult = OpsDone | OpsFailed
@@ -45,52 +47,9 @@ export interface OpsContext {
   used?: ReadonlySet<string>
 }
 
-class OpError extends Error {
-  readonly conflict: boolean
-  readonly target: string | null
-  constructor(message: string, options: { conflict?: boolean; target?: string | null } = {}) {
-    super(message)
-    this.conflict = options.conflict ?? false
-    this.target = options.target ?? null
-  }
-}
-
 const WHO: Record<StoryboardAuthor, LocalizedText> = {
   owner: bothOf(opsCopy, 'owner'),
   agent: bothOf(opsCopy, 'agent'),
-}
-
-function text(op: Op, field: string): string {
-  const value = op[field]
-  if (typeof value !== 'string' || !value) throw new OpError(copyOf(opsCopy).needField(op.op, field))
-  return value
-}
-
-function record(value: unknown, what: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new OpError(copyOf(opsCopy).badFormat(what))
-  return value as Record<string, unknown>
-}
-
-function only(value: Record<string, unknown>, fields: readonly string[]) {
-  return Object.fromEntries(fields.filter((field) => value[field] !== undefined).map((field) => [field, value[field]]))
-}
-
-interface Parser<T> {
-  safeParse(
-    value: unknown,
-  ): { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } }
-}
-
-function parsed<T>(parser: Parser<T>, value: unknown, what: string, target: string | null = null): T {
-  const result = parser.safeParse(value)
-  if (result.success) return result.data
-  const issues = result.error.issues.slice(0, 3).map((issue) => `${issue.path.join('.')} ${issue.message}`.trim())
-  throw new OpError(copyOf(opsCopy).whatIssues(what, issues.join(semicolon())), { target })
-}
-
-export function freshId(base: string, taken: ReadonlySet<string>, from = 1) {
-  const stem = base.slice(0, 27)
-  for (let n = from; ; n += 1) if (!taken.has(`${stem}${n}`)) return `${stem}${n}`
 }
 
 class Draft {
@@ -375,8 +334,7 @@ export function applyOps(before: ShotList, ops: readonly Op[], context: OpsConte
     checkMaterialRefs(draft.list, before, context.materials)
     return { ok: true, list: parsed(ShotList, draft.list, copyOf(opsCopy).shotList), removed: draft.removed }
   } catch (error) {
-    if (!(error instanceof OpError)) throw error
-    return { ok: false, error: error.message, conflict: error.conflict, target: error.target }
+    return opsFailed(error)
   }
 }
 

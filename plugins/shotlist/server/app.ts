@@ -4,6 +4,7 @@ import {
   HostEvent,
   isSmallAssetSize,
   LANGUAGE_CHANGED_EVENT,
+  PROJECT_ITEMS_CHANGED_EVENT,
   SHOTLIST_SHOTS_PATH,
   setAmbientLanguage,
   TurnUndoRequest,
@@ -13,16 +14,17 @@ import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import type { LibraryClient } from '@dfs/plugin-server/host-client'
 import { itemsRoute } from '@dfs/plugin-server/items'
 import type { Media } from '@dfs/plugin-server/media'
+import type { Op } from '@dfs/plugin-server/ops'
 import { ownerParam } from '@dfs/plugin-server/owners'
 import { projectDeleteRoute } from '@dfs/plugin-server/project-delete'
 import { listMediaFiles } from '@dfs/plugin-server/project-files'
+import { jsonBody } from '@dfs/plugin-server/routing'
 import { WorkTracker } from '@dfs/plugin-server/work'
 import { Hono } from 'hono'
 import type { FilesResponse, SnapshotBox, SnapshotResponse, VersionsResponse, WriteResponse } from '../shared/api.ts'
 import { appCopy } from './copy/app.ts'
 import type { FrameThumbs } from './frame-thumbs.ts'
 import { ShotItems } from './items.ts'
-import type { Op } from './ops.ts'
 import type { Service } from './service.ts'
 
 const NO_CACHE = { 'Cache-Control': 'no-store' }
@@ -37,15 +39,6 @@ export interface AppDeps {
   thumbs: FrameThumbs
   base?: string
   work?: WorkTracker
-}
-
-async function jsonBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const value: unknown = await request.json()
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-  } catch {
-    return {}
-  }
 }
 
 const HOST = /^[\w.-]+(?::\d{1,5})?$|^\[[0-9a-fA-F:]+\](?::\d{1,5})?$/
@@ -110,9 +103,13 @@ export function createApp({ service, library, media, thumbs, base = '/', work = 
       if (!event.success) return c.json({ error: 'bad event' }, 400)
       if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
       if (event.data.type === USED_ITEMS_CHANGED_EVENT) void service.refreshAssets().catch(() => {})
+      if (event.data.type === PROJECT_ITEMS_CHANGED_EVENT) void service.refreshStoryboard().catch(() => {})
       return c.json({ ok: true })
     })
-    .get(`/${SHOTLIST_SHOTS_PATH.slice('api/'.length)}`, (c) => c.json(service.brief(), 200, NO_CACHE))
+    .get(`/${SHOTLIST_SHOTS_PATH.slice('api/'.length)}`, (c) => {
+      service.refreshIfStale()
+      return c.json(service.brief(), 200, NO_CACHE)
+    })
     .post(
       '/project-delete',
       projectDeleteRoute((request) => service.projectDelete(request)),
@@ -122,7 +119,10 @@ export function createApp({ service, library, media, thumbs, base = '/', work = 
       if (!parsed.success) return c.json({ error: copyOf(appCopy).needTurnAction }, 400)
       return c.json(service.turnUndo(parsed.data), 200, NO_CACHE)
     })
-    .get('/shotlist', (c) => c.json(service.state(ownerParam(c.req.query('owner'))), 200, NO_CACHE))
+    .get('/shotlist', (c) => {
+      service.wanted()
+      return c.json(service.state(ownerParam(c.req.query('owner'))), 200, NO_CACHE)
+    })
     .post('/shotlist/ops', async (c) => {
       const body = await jsonBody(c.req.raw)
       if (!Array.isArray(body.ops) || body.ops.some((op) => !op || typeof op !== 'object'))
@@ -151,6 +151,7 @@ export function createApp({ service, library, media, thumbs, base = '/', work = 
       return c.json({ ok: true }, 200, NO_CACHE)
     })
     .post('/shotlist/refresh', async (c) => {
+      service.wanted()
       await Promise.all([service.refreshAssets(), service.refreshEffects(), service.refreshStoryboard()])
       return c.json({ ok: true }, 200, NO_CACHE)
     })

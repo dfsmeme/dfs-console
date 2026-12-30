@@ -380,7 +380,7 @@ export function neededTool(checks: ToolChecks, tool: SetupTool): SetupTool | nul
 }
 
 export const CODEX_PLUGIN = 'desktop:codex-plugin'
-export const CODEX_PLUGIN_CHANGES = ['install', 'remove', 'background-on', 'background-off'] as const
+export const CODEX_PLUGIN_CHANGES = ['install', 'replace', 'remove', 'background-on', 'background-off'] as const
 export type CodexPluginChange = (typeof CODEX_PLUGIN_CHANGES)[number]
 export type CodexPluginState =
   | 'no-codex'
@@ -389,6 +389,7 @@ export type CodexPluginState =
   | 'elsewhere'
   | 'disabled'
   | 'outdated'
+  | 'newer'
   | 'reopen'
   | 'idle'
   | 'connected'
@@ -398,6 +399,8 @@ export interface CodexPluginStatus {
   codex: { from: 'app' | 'command'; version: string | null } | null
   version: string | null
   latest: string
+  edited: string[]
+  backup: string | null
   background: boolean
   autostart: boolean | null
   service: 'running' | 'stopped' | 'stopped-by-user'

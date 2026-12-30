@@ -63,7 +63,7 @@ export const uploadsPanelCopy = bilingual({
     progressOf: (name: string) => `${name} 的上传进度`,
     sending: '正在上传',
     view: '查看',
-    uploadingLine: (done: number, total: number) => `正在上传 ${done} / ${total}`,
+    uploadingLine: (done: number, total: number) => `上传进度 ${done} / ${total}`,
   },
   en: {
     title: 'Uploads',
@@ -127,6 +127,6 @@ export const uploadsPanelCopy = bilingual({
     progressOf: (name: string) => `Upload progress of ${name}`,
     sending: 'Uploading',
     view: 'View',
-    uploadingLine: (done: number, total: number) => `Uploading ${done} / ${total}`,
+    uploadingLine: (done: number, total: number) => `Upload progress ${done} / ${total}`,
   },
 })

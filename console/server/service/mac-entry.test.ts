@@ -63,7 +63,7 @@ describe('mac 的 .app 主程序（node 单文件程序）', () => {
     expect(w.logs.join('\n')).toContain('AppTranslocation')
   })
 
-  it('装着更新的版本（试用包换过）：不拿 .app 里旧的覆盖，直接起', async () => {
+  it('装着更新的版本：不拿 .app 里旧的覆盖，直接起', async () => {
     const w = world(OLD)
     const prefix = macPrefix(w.home)
     mkdirSync(join(prefix, 'versions', NEW), { recursive: true })

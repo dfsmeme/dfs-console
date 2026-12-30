@@ -4,10 +4,6 @@ import { join, relative } from 'node:path'
 import type { ViteDevServer } from 'vite'
 import { SOURCE_BUILD } from '../shared/edition.ts'
 
-declare const __DFS_DEVELOPMENT__: boolean | undefined
-
-const developmentBuild = typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ === true
-
 export function sourceDigest(root: string, dirs: string[]) {
   const hash = createHash('sha256')
   const visit = (path: string) => {
@@ -66,7 +62,7 @@ export function watchDevelopmentUi(watcher: Pick<ViteDevServer['watcher'], 'add'
 }
 
 export function developmentVersion() {
-  if (!SOURCE_BUILD && !developmentBuild) return undefined
+  if (!SOURCE_BUILD) return undefined
   const version = process.env.DFS_CONSOLE_DEV_VERSION
   if (!version || !/^[\w.+-]{1,96}$/.test(version)) return undefined
   return uiVersion ? `${version}.ui-${uiVersion()}` : version

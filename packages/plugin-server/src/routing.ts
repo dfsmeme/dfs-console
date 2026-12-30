@@ -69,3 +69,12 @@ export function isRemoteRequest(headers: Record<string, string | string[] | unde
   if (!first?.trim()) return false
   return !LOOPBACK_HOSTS.has(hostnameOf(first))
 }
+
+export async function jsonBody(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const value: unknown = await request.json()
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}

@@ -228,13 +228,7 @@ const TaskView = memo(function TaskView({
         <SubtaskStatusBadge status={retry ? 'unverified' : status} />
       </button>
       {retry && (
-        <Button
-          size="xs"
-          variant="outline"
-          className="chat-approval-actions me-2 self-center"
-          onClick={retry}
-          data-approval-actions
-        >
+        <Button size="xs" variant="outline" className="me-2 self-center" onClick={retry} data-approval-actions>
           {copy.retry}
         </Button>
       )}

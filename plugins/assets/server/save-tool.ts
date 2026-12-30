@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { ASSETS_PLUGIN_ID, copyOf, listSeparator, pageViewLink, withSubject } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { errorResult } from '@dfs/plugin-server/mcp'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { formatBytes } from '../shared/bytes.ts'
 import { saveText } from './agent-text/save.ts'
@@ -62,10 +63,6 @@ export function saveTool(): Tool {
       openWorldHint: false,
     },
   }
-}
-
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
 }
 
 function itemLine(item: CollectItem) {

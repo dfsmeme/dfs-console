@@ -149,7 +149,6 @@ it('问题卡片等待时可填写，处理后保留回答且不显示普通审�
   }
   const pending = timeline(question, false, false)
   expect(pending).toContain('data-pending-question')
-  expect(pending).toContain('chat-approval-actions')
   expect(pending).toMatch(/data-approval-actions.*data-question=.*role="radio".*placeholder=/)
   expect(pending).toContain('选哪种配乐？')
   const answered = timeline(
@@ -162,7 +161,6 @@ it('问题卡片等待时可填写，处理后保留回答且不显示普通审�
   expect(answered).toContain('data-question-record="accept"')
   expect(answered).toContain('钢琴')
   expect(answered).not.toContain('data-approval-actions')
-  expect(answered).not.toContain('chat-approval-actions')
 })
 
 it('长消息首次收起，保留发信人、复制入口和末段排版', () => {

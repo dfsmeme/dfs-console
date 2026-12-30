@@ -17,8 +17,9 @@ import { changedLayers } from './changes'
 import { reasonOf, usePanel } from './data'
 import { NumberInput } from './number'
 import { QuoteButton, useScope } from './scope'
+import { layerItem, refreshed, type Selected } from './selection'
 import { Toggle } from './toggle'
-import { cutsOf, endOf, lanesOf } from './tracks'
+import { cutsOf, endOf, lanesOf, lengthOf } from './tracks'
 
 const POLL_MS = 2500
 const FRAME_DELAY_MS = 350
@@ -37,30 +38,49 @@ interface Step {
   remove: string[]
 }
 
-export function TimelinePane({ onData }: { onData: (view: 'timeline', data: TimelineView) => void }) {
+export function TimelinePane({
+  shown,
+  onData,
+  onFresh,
+}: {
+  shown: boolean
+  onData: (data: TimelineView) => void
+  onFresh: (fresh: boolean) => void
+}) {
   const page = useCopy(codexPageCopy)
   const { timeline: copy, ...all } = useCopy(codexViewsCopy)
-  const { client, project, say, onAway, onThread } = useScope()
+  const { client, project, say, onAway, onThread, choose } = useScope()
   const [at, setAt] = useState(0)
-  const [chosen, setChosen] = useState<string | null>(null)
+  const [picked, setPicked] = useState<Selected | null>(null)
+  const chosen = picked?.id ?? null
   const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
   const [step, setStep] = useState<Step | null>(null)
   const [captions, setCaptions] = useState(true)
   const [busy, setBusy] = useState(false)
+  useEffect(() => () => choose(null), [choose])
   const before = useRef<EditLayer[] | null>(null)
   const own = useRef<ReadonlySet<string>>(new Set())
   const { data, error, reload } = usePanel(client, project.id, 'timeline', {
     every: POLL_MS,
     onAway,
-    onThread,
+    onThread: (thread) => {
+      onThread(thread)
+      if (shown) onFresh(true)
+    },
     onData: (next) => {
       const [last, mine] = [before.current, own.current]
       setChanged((known) => changedLayers(last, next.layers, mine, known))
       before.current = next.layers
       own.current = new Set()
-      onData('timeline', next)
+      setPicked((now) => (now && refreshed([now], next)[0]) ?? null)
+      onData(next)
     },
   })
+  useEffect(() => {
+    if (!shown) return
+    void reload()
+    return () => onFresh(false)
+  }, [shown, reload, onFresh])
 
   if (!data) return <Waiting error={error} reload={reload} />
   if (!data.engine) return <Whole icon={<Clapperboard />} title={copy.noEngine} description={copy.noEngineDesc} />
@@ -108,57 +128,67 @@ export function TimelinePane({ onData }: { onData: (view: 'timeline', data: Time
       </Whole>
     )
 
-  const length = Math.max(data.video?.duration ?? 0, ...layers.map(endOf), 0.1)
+  const length = lengthOf(layers, data.video)
   const now = Math.min(at, length)
   const layer = layers.find(({ id }) => id === chosen) ?? null
   const cuts = cutsOf(layers, length)
   const frame = 1 / (data.video?.fps ?? 30)
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4">
-      <Stale error={error} reload={reload} />
-      <Frame at={Math.min(now, Math.max(0, length - frame))} stamp={revision ?? ''} video={data.video} />
-      <div className="flex items-center gap-1">
-        <IconAction
-          label={copy.previous}
-          onClick={() => setAt(cuts.findLast((cut) => cut < now - 0.001) ?? 0)}
-          disabled={now <= 0}
-        >
-          <SkipBack />
-        </IconAction>
-        <IconAction
-          label={copy.next}
-          onClick={() => setAt(cuts.find((cut) => cut > now + 0.001) ?? length)}
-          disabled={now >= length}
-        >
-          <SkipForward />
-        </IconAction>
-        <Slider
-          className="mx-2 min-w-0 flex-1"
-          getAriaLabel={() => copy.position}
-          min={0}
-          max={length}
-          step={0.05}
-          value={now}
-          onValueChange={(next) => setAt(Array.isArray(next) ? (next[0] ?? 0) : (next as number))}
+    <div
+      className={cn(
+        'grid w-full max-w-[75rem] grid-cols-1 items-start gap-4 p-4',
+        revision && '@5xl:grid-cols-[minmax(0,1fr)_21rem]',
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-3">
+        <Stale error={error} reload={reload} />
+        <Frame
+          at={Math.min(now, Math.max(0, length - frame))}
+          stamp={revision ?? ''}
+          video={data.video}
+          shown={shown}
         />
-        <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
-          {now.toFixed(1)} / {length.toFixed(1)}
-        </span>
-        {revision ? (
-          <QuoteButton
-            label={copy.quoteMoment}
-            item={{ kind: 'moment', id: now.toFixed(2), at: Math.round(now * 100) / 100, revision }}
-          />
-        ) : null}
-        {step && step.after === revision ? (
-          <IconAction label={all.undo} onClick={() => void apply(step.put, step.remove, null)}>
-            <Undo2 />
+        <div className="flex flex-wrap items-center gap-1">
+          <IconAction
+            label={copy.previous}
+            onClick={() => setAt(cuts.findLast((cut) => cut < now - 0.001) ?? 0)}
+            disabled={now <= 0}
+          >
+            <SkipBack />
           </IconAction>
-        ) : null}
-      </div>
-      {revision ? (
-        <>
+          <IconAction
+            label={copy.next}
+            onClick={() => setAt(cuts.find((cut) => cut > now + 0.001) ?? length)}
+            disabled={now >= length}
+          >
+            <SkipForward />
+          </IconAction>
+          <Slider
+            className="order-first mx-2 min-w-0 basis-full py-1 @lg:order-none @lg:flex-1 @lg:py-0 [&>[data-slot=slider-control]]:min-w-0!"
+            getAriaLabel={() => copy.position}
+            min={0}
+            max={length}
+            step={0.05}
+            value={now}
+            onValueChange={(next) => setAt(Array.isArray(next) ? (next[0] ?? 0) : (next as number))}
+          />
+          <span className="mx-auto shrink-0 text-muted-foreground text-sm tabular-nums">
+            {now.toFixed(1)} / {length.toFixed(1)}
+          </span>
+          {revision ? (
+            <QuoteButton
+              label={copy.quoteMoment}
+              item={{ kind: 'moment', id: now.toFixed(2), at: Math.round(now * 100) / 100, revision }}
+            />
+          ) : null}
+          {step && step.after === revision ? (
+            <IconAction label={all.undo} onClick={() => void apply(step.put, step.remove, null)}>
+              <Undo2 />
+            </IconAction>
+          ) : null}
+        </div>
+        {revision ? (
           <Tracks
             layers={layers}
             length={length}
@@ -167,41 +197,56 @@ export function TimelinePane({ onData }: { onData: (view: 'timeline', data: Time
             changed={changed}
             onAt={setAt}
             onChoose={(id) => {
-              setChosen(id)
+              const found = layers.find((other) => other.id === id)
+              const item = found ? layerItem(found, revision) : null
+              setPicked(item)
+              choose(item)
               setChanged((known) => new Set([...known].filter((other) => other !== id)))
             }}
           />
-          {layer ? (
-            <Inspector
-              key={layer.id}
-              layer={layer}
-              revision={revision}
-              at={now}
-              onEdit={(next) => void edit(layer, next)}
-              onSplit={() => {
-                const id = freeLayerId(layers.map((other) => other.id))
-                const parts = splitLayer(layer, now, id)
-                if (!parts) return
-                const index = layers.indexOf(layer) + 1
-                void apply([{ layer: parts[0] }, { layer: parts[1], index }], [], { put: [{ layer }], remove: [id] })
-              }}
-              onRemove={() => {
-                setChosen(null)
-                void apply([], [layer.id], { put: [{ layer, index: layers.indexOf(layer) }], remove: [] })
-              }}
-            />
-          ) : (
-            <p className="text-muted-foreground text-sm">{copy.chooseClip}</p>
-          )}
-        </>
-      ) : (
-        <p className="text-muted-foreground text-sm">{copy.otherEngine}</p>
-      )}
+        ) : (
+          <p className="text-muted-foreground text-sm">{copy.otherEngine}</p>
+        )}
+      </div>
+      {revision &&
+        (layer ? (
+          <Inspector
+            key={layer.id}
+            layer={layer}
+            revision={revision}
+            at={now}
+            onEdit={(next) => void edit(layer, next)}
+            onSplit={() => {
+              const id = freeLayerId(layers.map((other) => other.id))
+              const parts = splitLayer(layer, now, id)
+              if (!parts) return
+              const index = layers.indexOf(layer) + 1
+              void apply([{ layer: parts[0] }, { layer: parts[1], index }], [], { put: [{ layer }], remove: [id] })
+            }}
+            onRemove={() => {
+              setPicked(null)
+              choose(null)
+              void apply([], [layer.id], { put: [{ layer, index: layers.indexOf(layer) }], remove: [] })
+            }}
+          />
+        ) : (
+          <p className="text-muted-foreground text-sm">{copy.chooseClip}</p>
+        ))}
     </div>
   )
 }
 
-function Frame({ at, stamp, video }: { at: number; stamp: string; video: TimelineView['video'] }) {
+function Frame({
+  at,
+  stamp,
+  video,
+  shown,
+}: {
+  at: number
+  stamp: string
+  video: TimelineView['video']
+  shown: boolean
+}) {
   const { timeline: copy } = useCopy(codexViewsCopy)
   const { client, project } = useScope()
   const [url, setUrl] = useState<string | null>(null)
@@ -209,6 +254,7 @@ function Frame({ at, stamp, video }: { at: number; stamp: string; video: Timelin
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    if (!shown) return
     let current = true
     setLoading(true)
     const timer = setTimeout(() => {
@@ -230,7 +276,7 @@ function Frame({ at, stamp, video }: { at: number; stamp: string; video: Timelin
       current = false
       clearTimeout(timer)
     }
-  }, [client, project.id, at, stamp])
+  }, [client, project.id, at, stamp, shown])
 
   const ratio = video ? video.width / video.height : 16 / 9
   return (
@@ -270,7 +316,7 @@ function Tracks({
   onAt: (at: number) => void
   onChoose: (id: string) => void
 }) {
-  const { timeline: copy, board } = useCopy(codexViewsCopy)
+  const { timeline: copy } = useCopy(codexViewsCopy)
   const share = (seconds: number) => `${(seconds / length) * 100}%`
   const place = useCallback(
     (event: { clientX: number; currentTarget: HTMLElement }) => {
@@ -302,7 +348,7 @@ function Tracks({
                   data-layer={layer.id}
                   aria-pressed={chosen === layer.id}
                   aria-label={copy.clip(name, layer.start, endOf(layer))}
-                  title={changed.has(layer.id) ? board.changed : name}
+                  title={changed.has(layer.id) ? copy.changed : name}
                   className={cn(
                     'absolute inset-y-0 min-w-1 cursor-pointer truncate rounded-md border px-1.5 text-start text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     KIND_STYLE[layer.kind],
@@ -351,13 +397,11 @@ function Inspector({
   const { armed, arm, disarm, label } = useArmed()
   const set = (change: Partial<EditLayer>) => onEdit({ ...layer, ...change } as EditLayer)
   return (
-    <section className="flex flex-col gap-3 rounded-xl border bg-card p-3" data-testid="inspector">
+    <section className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3" data-testid="inspector">
       <div className="flex items-end gap-2">
         <span className="shrink-0 pb-1.5 text-muted-foreground text-sm">{copy.kinds[layer.kind]}</span>
         <TextInput label={copy.name} value={layer.name} oneLine onSave={(name) => set({ name })} />
-        <QuoteButton
-          item={{ kind: 'layer', id: layer.id, name: layer.name, start: layer.start, end: endOf(layer), revision }}
-        />
+        <QuoteButton item={layerItem(layer, revision)} />
       </div>
       {layer.kind === 'text' ? (
         <TextInput label={copy.text} value={layer.text} onSave={(text) => text.trim() && set({ text })} />

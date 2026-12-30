@@ -52,7 +52,18 @@ describe('Claude 消息映射（录下来的一轮）', () => {
   it('回复文字先流式更新，块结束时给出全文，快照不重复写', () => {
     const { writes, final } = replay(fixture)
     const texts = writes.filter((write) => write.item.type === 'assistant')
-    expect(texts.some((write) => write.streaming)).toBe(true)
+    let shown = ''
+    const grown = fixture.flatMap((message) => {
+      if (message.type !== 'stream_event' || message.event.type !== 'content_block_delta') return []
+      const { delta } = message.event
+      if (delta.type !== 'text_delta') return []
+      shown += delta.text
+      return [shown]
+    })
+    expect(grown.length).toBeGreaterThan(1)
+    expect(
+      texts.flatMap(({ item, streaming }) => (streaming && item.type === 'assistant' && item.text ? [item.text] : [])),
+    ).toEqual(grown)
     const finals = texts.filter((write) => !write.streaming)
     expect(finals).toHaveLength(1)
     const reply = [...final.values()].find((item) => item.type === 'assistant')

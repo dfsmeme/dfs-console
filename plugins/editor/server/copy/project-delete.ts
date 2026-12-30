@@ -9,6 +9,7 @@ export const projectDeleteCopy = bilingual({
     textError: (text: string | number | null | undefined, error: string | number | null | undefined) =>
       `${text}（${error}）`,
     rendering: (rendering: string | number | null | undefined) => `剪辑正在出片（${rendering}），请先停止`,
+    detached: (rendering: string) => `剪辑正在出片（${rendering}），请等出片结束后再试`,
     cacheFailed: '剪辑的缓存删除失败',
     recordsFailed: '剪辑的出片记录删除失败',
     publishing: (covers: number, ideas: number, activities: number) =>
@@ -26,6 +27,7 @@ export const projectDeleteCopy = bilingual({
     textError: (text: string | number | null | undefined, error: string | number | null | undefined) =>
       `${text} (${error})`,
     rendering: (rendering: string | number | null | undefined) => `Editor is rendering (${rendering}). Stop it first`,
+    detached: (rendering: string) => `Editor is rendering (${rendering}). Try again when it finishes`,
     cacheFailed: "Couldn't delete Editor's cache",
     recordsFailed: "Couldn't delete Editor's render records",
     publishing: (covers: number, ideas: number, activities: number) =>

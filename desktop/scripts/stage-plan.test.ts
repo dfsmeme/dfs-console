@@ -244,14 +244,12 @@ describe('runtime files', () => {
       mkdirSync(join(target, 'dist/remotion'), { recursive: true })
       writeFileSync(join(target, 'dist/remotion/index.html'), '')
       expect(() => stageEditorPreview(source, target, 'release')).toThrow('还有 Remotion')
+      expect(() => stageEditorPreview(source, target, 'personal')).toThrow('sw.js')
+      writeFileSync(join(target, 'dist/remotion/sw.js'), '')
       stageEditorPreview(source, target, 'personal')
-      for (const file of [
-        'web/index.html',
-        'web/src/pick/sources.ts',
-        'web/src/remotion/check-compositions.tsx',
-        'web/sw/main.ts',
-      ])
+      for (const file of ['web/index.html', 'web/src/pick/sources.ts', 'web/src/remotion/check-compositions.tsx'])
         expect(existsSync(join(target, file))).toBe(true)
+      expect(existsSync(join(target, 'web/sw'))).toBe(false)
     } finally {
       rmSync(target, { recursive: true, force: true })
     }

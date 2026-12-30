@@ -18,14 +18,13 @@ import {
 } from './provider-settings.ts'
 import { SecretStore } from './secrets.ts'
 import { type Env, Settings } from './settings.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
 import {
   addProject,
   FakeProvider,
   makeVideoRepo,
   openEventClient,
   pairCookie,
-  startTestConsole,
-  type TestConsole,
   tempDir,
   until,
   writeText,

@@ -1,4 +1,4 @@
-export const ACCESS_VERSION = 1
+export const ACCESS_VERSION = 2
 export const ACCESS_SCOPES = ['read', 'edit', 'render'] as const
 export type AccessScope = (typeof ACCESS_SCOPES)[number]
 export type UndoKind = 'records' | 'files' | null
@@ -44,7 +44,7 @@ export const CODEX_TOOLS: Readonly<Record<string, CodexTool>> = {
   storyboard_history: read('storyboard', 'history'),
   list_styles: read('styles', 'list_styles', true),
   get_style: read('styles', 'get_style', true),
-  get_usage: read('styles', 'get_usage', true),
+  get_usage: read('styles', 'get_usage'),
   get_shot_list: read('shotlist', 'get_shot_list'),
   get_shots: read('shotlist', 'get_shots'),
   look_at_keyframes: read('shotlist', 'look_at_keyframes'),

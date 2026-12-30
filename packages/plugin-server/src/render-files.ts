@@ -16,6 +16,7 @@ export interface RenderMarker {
   id: string
   name: string
   pid?: number | null
+  startTicks?: string | null
   engine?: string
   dir?: string
   out: string
@@ -112,6 +113,12 @@ export function renderDeletion(dataDir: string, projectId: string) {
   const kept = new Set(history.legacy.map(logName))
   const logs = history.records.map(logName).filter((name): name is string => !!name && !kept.has(name))
   return { logs, legacy: history.legacy }
+}
+
+export function activeRender(dataDir: string, repo: string, projectId: string) {
+  const files = readRenderFiles(dataDir)
+  const active = files && belongsTo(files, projectId) ? files.active : null
+  return active && renderTarget(active, repo) ? active : null
 }
 
 function markedRecord(row: unknown, files: RenderFiles, repo: string) {

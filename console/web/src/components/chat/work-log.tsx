@@ -57,7 +57,7 @@ export function WorkLogButton({
       type="button"
       className={cn(
         ROW_CLASS_NAME,
-        'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'cursor-pointer hover:bg-foreground/5 data-panel-open:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         className,
       )}
     >
@@ -85,5 +85,9 @@ export function WorkLogRow({
 }
 
 export function WorkLogDetails({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('ms-5.5 flex min-w-0 flex-col gap-2 pt-1 pb-2 text-xs', className)}>{children}</div>
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-2 pt-1 pb-2 text-xs @min-[28rem]/messages:ms-5.5', className)}>
+      {children}
+    </div>
+  )
 }

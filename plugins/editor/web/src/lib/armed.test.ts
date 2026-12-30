@@ -1,5 +1,6 @@
+import { ARMED_MS, secondsLeft } from '@dfs/ui/lib/use-armed'
 import { describe, expect, it } from 'vitest'
-import { ARMED_MS, armedLabel, secondsLeft } from './armed'
+import { armedLabel } from './armed'
 
 describe('再点一次确认', () => {
   it('等 5 秒，按钮里倒数还剩几秒（不足一秒算一秒）', () => {

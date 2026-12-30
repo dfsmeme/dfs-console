@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { CONTRACTS_COPY } from './copy.ts'
-import { RefDropped, ViewDragEnded, ViewDragStarted } from './drag-ref.ts'
+import { REF_KINDS, RefDropped, ViewDragEnded, ViewDragStarted } from './drag-ref.ts'
 import { copyOf } from './i18n.ts'
 import { ProjectId } from './ids.ts'
 import { ToolAudience } from './tool-audience.ts'
@@ -28,6 +28,7 @@ export const CITATION_AVAILABILITY = 'ui/notifications/citation-availability'
 export const VIEW_WINDOW_BAR = 'ui/notifications/window-bar'
 export const VIEW_PAGE_ACTIONS = 'ui/notifications/page-actions'
 export const VIEW_PARAMS_CHANGED = 'ui/notifications/view-params-changed'
+export const VIEW_SELECTION = 'ui/notifications/selection-changed'
 export const PAGE_ACTION = 'ui/notifications/page-action'
 export const VIEW_CLOSE = 'ui/notifications/request-teardown'
 export const PAGE_ACTION_LIMIT = 4
@@ -306,6 +307,13 @@ export const ViewMessageRequest = z.object({
 
 export type ViewMessageRequest = z.infer<typeof ViewMessageRequest>
 
+export const COMPOSE_REF_KINDS = [...REF_KINDS, 'motion'] as const
+export const COMPOSE_REFS_LIMIT = 200
+
+export const ComposeRef = z.object({ kind: z.enum(COMPOSE_REF_KINDS), id: z.string().min(1).max(200) })
+
+export type ComposeRef = z.infer<typeof ComposeRef>
+
 export const ViewComposeRequest = z.object({
   method: z.literal(VIEW_COMPOSE),
   id: RequestId,
@@ -327,6 +335,7 @@ export const ViewComposeRequest = z.object({
     handoff: z.string().min(1).max(100).optional(),
     draft: z.string().max(COMPOSE_TEXT_LIMIT).optional(),
     cite: CiteRef.optional(),
+    refs: z.array(ComposeRef).max(COMPOSE_REFS_LIMIT).optional(),
   }),
 })
 
@@ -544,6 +553,10 @@ export const ViewNotification = z.discriminatedUnion('method', [
   ViewPageActions,
   z.object({ method: z.literal(VIEW_WINDOW_BAR), params: z.object({ enabled: z.boolean() }) }),
   z.object({ method: z.literal(VIEW_PARAMS_CHANGED), params: z.object({ params: ViewParams }) }),
+  z.object({
+    method: z.literal(VIEW_SELECTION),
+    params: z.object({ refs: z.array(ComposeRef).max(COMPOSE_REFS_LIMIT) }),
+  }),
   z.object({ method: z.literal(VIEW_CLOSE) }),
   ViewSizeChanged,
   ViewDragStarted,

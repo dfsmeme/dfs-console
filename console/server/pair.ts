@@ -4,7 +4,7 @@ import { loadConfig } from './config.ts'
 import { consoleLanguage, defineConsoleSettings, settleProjectsDirDefault } from './console-settings.ts'
 import { callControl, controlTarget } from './control-socket.ts'
 import { pairCopy } from './copy/pair.ts'
-import { processAlive, readDataDirLock, takeDataLock } from './data-dir-lock.ts'
+import { activeLock, takeDataLock } from './data-dir-lock.ts'
 import { directOrigins } from './listener.ts'
 import { openWorkspace } from './migration-start.ts'
 import { takeNodeRuntime } from './node-runtime.ts'
@@ -13,7 +13,7 @@ import { formatPairingLinks } from './pairing-links.ts'
 import { loadPluginManifests } from './plugins/manifests.ts'
 import { reachability } from './reachability.ts'
 import { Settings } from './settings.ts'
-import { readTailnet } from './tailnet.ts'
+import { readTailnet, savedPorts } from './tailnet.ts'
 import { tailscaleFound } from './tailscale.ts'
 
 const config = loadConfig()
@@ -31,8 +31,7 @@ async function delegate() {
 
 async function pair() {
   if (await delegate()) return
-  const holder = readDataDirLock(config.dataDir)
-  if (holder && processAlive(holder.pid)) throw new Error(copyOf(pairCopy).noControl(target.path))
+  if (activeLock(config.dataDir)) throw new Error(copyOf(pairCopy).noControl(target.path))
   const lock = takeDataLock(config.dataDir, config.port, 'service')
   try {
     if (await delegate()) return
@@ -59,7 +58,7 @@ async function pair() {
       const tailnetEnabled = config.tailscaleAllowed && settings.get(CONSOLE_SETTINGS.tailnet) === true
       const lanDirect = settings.get(CONSOLE_SETTINGS.lanDirect) === true
       const { code } = issuePairingCode(db)
-      return { tailnetEnabled, lanDirect, code }
+      return { tailnetEnabled, lanDirect, code, port: savedPorts(db).port }
     } finally {
       db.close()
     }
@@ -74,7 +73,7 @@ try {
     const { tailnetEnabled, lanDirect, code } = offline
     const found = reachability({
       local: `http://${config.host}:${config.port}`,
-      tailnet: await readTailnet(tailnetEnabled, config.port),
+      tailnet: await readTailnet(tailnetEnabled, config.port, offline.port),
       tailscaleAllowed: config.tailscaleAllowed,
       tailscaleFound: tailscaleFound(),
       lan: lanDirect ? { kind: 'on' } : { kind: 'off' },

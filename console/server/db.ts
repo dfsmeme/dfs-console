@@ -470,6 +470,18 @@ CREATE TABLE codex_changes (
 CREATE INDEX codex_changes_by_thread ON codex_changes (project_id, thread, created_at);`)
     },
   },
+  {
+    version: 17,
+    name: 'Which project each native Codex conversation works on (0241)',
+    up: (db) => {
+      db.exec(`CREATE TABLE codex_bindings (
+  thread TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  origin TEXT NOT NULL CHECK (origin IN ('chosen', 'none', 'opened', 'fork', 'folder')),
+  bound_at INTEGER NOT NULL
+);`)
+    },
+  },
 ]
 
 const IN_USE_TABLES = ['devices', 'projects', 'threads', 'settings', 'preferences']

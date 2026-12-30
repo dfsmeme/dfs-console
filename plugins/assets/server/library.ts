@@ -1,5 +1,6 @@
 import { ASSET_NAME_LIMIT, type AssetId, AssetKind } from '@dfs/contracts'
 import { Collections, type ItemMarks } from '@dfs/plugin-server/collections'
+import { transaction } from '@dfs/plugin-server/database'
 import type {
   AssetLocation,
   AssetShow,
@@ -10,7 +11,7 @@ import type {
   SourceFolder,
 } from '../shared/api.ts'
 import { type AssetOrder, DEFAULT_ORDER } from '../shared/asset-sort.ts'
-import { type Database, transaction } from './db.ts'
+import type { Database } from './db.ts'
 import { randomId } from './hash.ts'
 import { EMPTY_INFO } from './probe.ts'
 import { VerifiedFiles } from './verified-files.ts'

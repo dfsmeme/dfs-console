@@ -10,20 +10,12 @@ import { type PanelClient, reasonOf } from './data'
 export function Picture({
   client,
   project,
-  source,
   id,
-  at,
-  large,
-  alt = '',
   className,
 }: {
   client: PanelClient
   project: string
-  source: 'asset' | 'frame' | 'render'
   id: string
-  at?: number
-  large?: boolean
-  alt?: string
   className?: string
 }) {
   const box = useRef<HTMLSpanElement>(null)
@@ -47,14 +39,14 @@ export function Picture({
     if (!seen) return
     let current = true
     setMissing(false)
-    client.image({ project, source, id, ...(at === undefined ? {} : { at }), ...(large ? { large } : {}) }).then(
+    client.image({ project, source: 'render', id }).then(
       (next) => current && setUrl(next),
       () => current && setMissing(true),
     )
     return () => {
       current = false
     }
-  }, [client, project, source, id, at, large, seen])
+  }, [client, project, id, seen])
 
   return (
     <span
@@ -62,7 +54,7 @@ export function Picture({
       className={cn('flex items-center justify-center overflow-hidden bg-muted text-muted-foreground', className)}
     >
       {url && !missing ? (
-        <img src={url} alt={alt} className="size-full object-contain" draggable={false} />
+        <img src={url} alt="" className="size-full object-contain" draggable={false} />
       ) : missing ? (
         <ImageOff className="size-4 opacity-60" aria-hidden />
       ) : null}
@@ -70,19 +62,7 @@ export function Picture({
   )
 }
 
-export function Player({
-  client,
-  project,
-  source,
-  id,
-  onTime,
-}: {
-  client: PanelClient
-  project: string
-  source: 'asset' | 'render'
-  id: string
-  onTime?: (at: number) => void
-}) {
+export function Player({ client, project, id }: { client: PanelClient; project: string; id: string }) {
   const copy = useCopy(codexViewsCopy)
   const [url, setUrl] = useState<string | null>(null)
   const [share, setShare] = useState<number | null>(null)
@@ -106,7 +86,7 @@ export function Player({
     setError(null)
     setShare(0)
     try {
-      const blob = await client.media({ project, source, id }, setShare, controller.signal)
+      const blob = await client.media({ project, source: 'render', id }, setShare, controller.signal)
       controller.signal.throwIfAborted()
       setUrl(URL.createObjectURL(blob))
     } catch (problem) {
@@ -120,7 +100,6 @@ export function Player({
     controls: true,
     autoPlay: true,
     playsInline: true,
-    onTimeUpdate: (event) => onTime?.(event.currentTarget.currentTime),
     onError: () => setError(copy.cannotPlay),
   }
 
@@ -130,7 +109,7 @@ export function Player({
         <video {...video} src={url} className="size-full object-contain" />
       ) : (
         <>
-          <Picture client={client} project={project} source={source} id={id} className="size-full bg-black" />
+          <Picture client={client} project={project} id={id} className="size-full bg-black" />
           <div className="absolute inset-0 flex items-center justify-center">
             {share === null ? (
               <Button

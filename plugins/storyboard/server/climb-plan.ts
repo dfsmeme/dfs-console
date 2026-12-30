@@ -9,6 +9,7 @@ import {
   type StoryboardPanel,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { freshId, type Op } from '@dfs/plugin-server/ops'
 import { sameJsonValue } from '@dfs/plugin-server/records'
 import { linesSeconds } from '../shared/animatic.ts'
 import {
@@ -21,7 +22,7 @@ import {
 } from '../shared/climb.ts'
 import { climbPlanText } from './agent-text/climb-plan.ts'
 import { baseline } from './mcp-guide.ts'
-import { applyOps, freshId, isStoryboardId, type Op } from './ops.ts'
+import { applyOps, isStoryboardId } from './ops.ts'
 import { bareText, scriptSentences } from './script.ts'
 import type { UsedIds } from './used-ids.ts'
 

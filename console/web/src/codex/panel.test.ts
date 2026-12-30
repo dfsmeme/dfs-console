@@ -1,8 +1,7 @@
 import { type EditLayer, setAmbientLanguage } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
-import type { BoardView } from '../../../shared/codex-panel'
 import { openingOf } from './app'
-import { changedLayers, changedPanels } from './changes'
+import { changedLayers } from './changes'
 import { awayReason } from './data'
 import { inSidebar } from './host'
 import { placesOf, withPlace } from './memory'
@@ -12,16 +11,22 @@ import { cutsOf, lanesOf } from './tracks'
 
 const layer = (id: string, start: number, duration: number, extra: object = {}) =>
   ({ id, kind: 'text', start, duration, hidden: false, ...extra }) as unknown as EditLayer
-const board = (...panels: [string, number, string][]) =>
-  ({ panels: panels.map(([id, version, by]) => ({ id, version, by })) }) as unknown as BoardView
 const NONE = new Set<string>()
 
 describe('Codex 面板', () => {
   it('从工具结果和链接认出要打开的项目和内容', () => {
-    expect(openingOf({ project: 'prj_a', view: 'timeline' })).toEqual({ project: 'prj_a', view: 'timeline' })
-    expect(openingOf({ path: '/p/prj_a?tab=x' })).toEqual({ project: 'prj_a', view: null })
-    expect(openingOf({ path: '/', view: 'settings' })).toEqual({ project: null, view: null })
-    expect(openingOf(null)).toEqual({ project: null, view: null })
+    expect(openingOf({ project: 'prj_a', view: 'timeline' })).toMatchObject({ project: 'prj_a', view: 'timeline' })
+    expect(openingOf({ path: '/p/prj_a?tab=x' })).toMatchObject({ project: 'prj_a', view: null })
+    expect(openingOf({ path: '/g/topics' })).toMatchObject({ project: null, view: 'topics' })
+    expect(openingOf({ path: '/', view: 'settings' })).toMatchObject({ project: null, view: null })
+    expect(openingOf(null)).toEqual({ project: null, view: null, wanted: null })
+  })
+
+  it('Codex 想换项目的询问只在当时有效，重新载入时不再问', () => {
+    const value = { path: '/', wanted: { project: 'prj_a', at: 1000 } }
+    expect(openingOf(value, 2000).wanted).toBe('prj_a')
+    expect(openingOf(value, 1000 + 10 * 60_000).wanted).toBeNull()
+    expect(openingOf({ wanted: { project: 'prj_a' } }).wanted).toBeNull()
   })
 
   it('侧栏打开的页面带应用内链接，对话旁的没有', () => {
@@ -68,15 +73,6 @@ describe('Codex 面板', () => {
     )
   })
 
-  it('标出助手改过的分镜，用户自己改过后去掉', () => {
-    const before = board(['p1', 1, 'owner'], ['p2', 1, 'agent'])
-    expect(changedPanels(null, before, NONE)).toEqual(NONE)
-    const after = board(['p1', 2, 'agent'], ['p2', 1, 'agent'], ['p3', 1, 'agent'])
-    const changed = changedPanels(before, after, NONE)
-    expect([...changed]).toEqual(['p1', 'p3'])
-    expect([...changedPanels(after, board(['p1', 3, 'owner'], ['p3', 1, 'agent']), changed)]).toEqual(['p3'])
-  })
-
   it('标出不是自己改的图层', () => {
     const before = [layer('a', 0, 1), layer('b', 1, 1)]
     const after = [layer('a', 0, 2), layer('b', 1, 2), layer('c', 3, 1)]
@@ -104,6 +100,7 @@ describe('Codex 面板', () => {
       ['one', { project: 'prj_a', view: 'assets' }],
       ['two', { project: 'prj_b', view: 'timeline' }],
     ])
+    expect(placesOf('[["one",{"project":null,"view":"styles"}]]')).toEqual([['one', { project: null, view: 'styles' }]])
     expect(placesOf('{')).toEqual([])
     expect(placesOf('[["one",{"project":"prj_a","view":"gone"}],3]')).toEqual([])
   })

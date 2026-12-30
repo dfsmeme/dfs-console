@@ -15,7 +15,8 @@ import { ConsoleListener, LAN_HOST, LOCAL_HOST } from './listener.ts'
 import { expandHome } from './paths.ts'
 import { type Env, Settings } from './settings.ts'
 import { TailscaleCommandError } from './tailscale.ts'
-import { openEventClient, pairCookie, startTestConsole, type TestConsole, tempDir, until } from './testing.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
+import { openEventClient, pairCookie, tempDir, until } from './testing.ts'
 
 const cleanups: (() => unknown)[] = []
 
@@ -96,6 +97,23 @@ function info(snapshot: SettingsSnapshot, key: string) {
 }
 
 describe('设置的接口', () => {
+  it('只有已配对设备可以确认 HTTPS 端口，非整数、越界和字符串均拒绝', async () => {
+    const { c, cookie } = await start()
+    const url = '/api/reachability/https'
+    expect((await fetch(c.origin + url, { method: 'PUT' })).status).toBe(401)
+    for (const port of [0, -1, 1.5, 65536, '443', null, true, {}, []])
+      expect(
+        (
+          await fetch(c.origin + url, {
+            method: 'PUT',
+            headers: { cookie, 'content-type': 'application/json' },
+            body: JSON.stringify({ port, expected: 443 }),
+          })
+        ).status,
+      ).toBe(400)
+    expect(c.tailnet.portInfo.port).toBe(443)
+  })
+
   it('要配对才能看和改', async () => {
     const { c } = await start()
     expect((await fetch(`${c.origin}/api/settings`)).status).toBe(401)

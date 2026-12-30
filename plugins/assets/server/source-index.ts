@@ -9,11 +9,11 @@ import {
   newAssetId,
   assetScanCopy as scanCopy,
 } from '@dfs/contracts'
+import { transaction } from '@dfs/plugin-server/database'
 import { z } from 'zod'
 import type { ImportJob, LocationState, SourceScope, SourceSelection } from '../shared/api.ts'
 import { sourceCopy } from '../shared/copy/sources.ts'
 import { importerCopy } from './copy/importer.ts'
-import { transaction } from './db.ts'
 import { fileKeyFor, randomId } from './hash.ts'
 import { errorText, type Importer, scanDirectory } from './importer.ts'
 import { cleanName } from './library.ts'

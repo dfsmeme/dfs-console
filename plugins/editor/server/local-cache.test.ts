@@ -1,15 +1,14 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loopbackHeaders } from '@dfs/plugin-server/auth'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { bundleServiceWorker } from '../scripts/service-worker.ts'
 import { LOCAL_CACHE_CHECK_LIMIT } from '../shared/local-cache.ts'
-import { checkStaticVersions, loopbackStaticProbe, parseCheckRequest, ServiceWorkerScript } from './local-cache.ts'
+import { checkStaticVersions, loopbackStaticProbe, parseCheckRequest, serveServiceWorker } from './local-cache.ts'
 import { PLUGIN } from './plugin.ts'
 
 const editorDir = fileURLToPath(new URL('..', import.meta.url))
-const swEntry = path.join(editorDir, 'web', 'sw', 'main.ts')
 
 function listen(handler: (req: IncomingMessage, res: ServerResponse) => void) {
   return new Promise<Server>((resolve) => {
@@ -22,12 +21,15 @@ function origin(server: Server) {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
-describe('ServiceWorkerScript', () => {
+describe('serveServiceWorker', () => {
   let server: Server
-  const script = new ServiceWorkerScript(swEntry, editorDir)
+  let code: string | null = null
 
   beforeAll(async () => {
-    server = await listen((req, res) => void script.serve(req, res, '/projects/p/plugins/editor/'))
+    code = await bundleServiceWorker(editorDir)
+    server = await listen(
+      (req, res) => void serveServiceWorker(req, res, '/projects/p/plugins/editor/', async () => code),
+    )
   })
   afterAll(() => server.close())
 
@@ -37,18 +39,19 @@ describe('ServiceWorkerScript', () => {
     expect(res.headers.get('content-type')).toBe('text/javascript; charset=utf-8')
     expect(res.headers.get('cache-control')).toBe('no-cache')
     expect(res.headers.get('service-worker-allowed')).toBe('/projects/p/plugins/editor/')
-    const code = await res.text()
-    expect(code).toContain('addEventListener')
-    expect(code).not.toMatch(/^\s*(import|export)\s/m)
-    const again = await fetch(`${origin(server)}/sw.js`, {
-      headers: { 'If-None-Match': res.headers.get('etag') ?? '' },
-    })
-    expect(again.status).toBe(304)
+    const text = await res.text()
+    expect(text).toContain('addEventListener')
+    expect(text).not.toMatch(/^\s*(import|export)\s/m)
   })
 
-  it('源文件没变时不重新打包', async () => {
-    const first = await script.script()
-    expect(await script.script()).toBe(first)
+  it('内容没变回 304，换了脚本就给新的，没有脚本回 404', async () => {
+    const headers = { 'If-None-Match': (await fetch(origin(server))).headers.get('etag') ?? '' }
+    expect((await fetch(origin(server), { headers })).status).toBe(304)
+    code = 'self.skipWaiting()'
+    const next = await fetch(origin(server), { headers })
+    expect([next.status, await next.text()]).toEqual([200, code])
+    code = null
+    expect((await fetch(origin(server), { headers })).status).toBe(404)
   })
 })
 

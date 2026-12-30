@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatPairingLinks, pairingOffer } from './pairing-links.ts'
+import { formatPairingLinks, pairingOffer, pairingQrSvg, pairingUrl } from './pairing-links.ts'
 import { reachability } from './reachability.ts'
 
 const everything = reachability({
@@ -12,6 +12,21 @@ const everything = reachability({
 })
 
 describe('配对新设备的链接', () => {
+  it('非默认端口保留在配对链接、二维码和深链中', () => {
+    const url = 'https://desk.example.ts.net:9012/'
+    const offer = pairingOffer(
+      {
+        ...everything,
+        addresses: everything.addresses.map((entry) => (entry.kind === 'tailnet' ? { ...entry, url } : entry)),
+      },
+      'ABCDEFGHJKLM',
+      1,
+    )
+    const link = `${url}pair#token=ABCDEFGHJKLM`
+    expect(offer.links[0]).toMatchObject({ url: link, qrSvg: pairingQrSvg(link) })
+    expect(pairingUrl(url, 'CODE', '/settings/devices')).toBe(`${url}pair#token=CODE&to=%2Fsettings%2Fdevices`)
+  })
+
   it('能用的地址各一条：Tailscale 在前（默认），再是内网直连、Tailscale 直连，本机最后、不出二维码', () => {
     const offer = pairingOffer(everything, 'ABCDEFGHJKLM', 1)
     expect(offer.links.map((link) => [link.kind, link.address, link.url])).toEqual([

@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   copyFileSync,
   existsSync,
   linkSync,
   lstatSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -17,6 +19,7 @@ import { DATA_DIR_LOCK_FILE } from '@dfs/contracts/desktop'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   acquireDataDirLock,
+  activeLock,
   launchCommand,
   lockState,
   OWNER_GUARD,
@@ -39,7 +42,7 @@ function scratchDir() {
   return temp.dir
 }
 
-function leaveInterrupted(dir: string) {
+function leaveInterrupted(dir: string, startedAt?: number) {
   execFileSync(
     process.execPath,
     [
@@ -47,6 +50,7 @@ function leaveInterrupted(dir: string) {
       '-e',
       [
         "import {acquireDataDirLock} from './data-dir-lock.ts'",
+        ...(startedAt ? [`Date.now=()=>${startedAt}`] : []),
         `const result=acquireDataDirLock(${JSON.stringify(dir)},${JSON.stringify(MINE)})`,
         'if (!result.ok) process.exit(1)',
       ].join('\n'),
@@ -55,7 +59,111 @@ function leaveInterrupted(dir: string) {
   )
 }
 
+const BEFORE_BOOT = Date.UTC(2020, 0, 1)
+
+function renumberDevice(dir: string, change: (dev: bigint) => bigint, legacy: boolean) {
+  const lock = join(dir, DATA_DIR_LOCK_FILE)
+  const owner = join(lock, 'owner.json')
+  const guard = join(dir, OWNER_GUARD)
+  const ids = [dir, lock, owner, guard].map((path) => {
+    const { dev, ino } = lstatSync(path, { bigint: true })
+    return `${change(dev)}/${ino}`
+  })
+  const proof = createHash('sha256').update(JSON.stringify(ids)).update(readFileSync(owner)).digest('hex')
+  const db = new DatabaseSync(guard)
+  db.prepare('UPDATE console_owner SET proof=? WHERE id=1').run(proof)
+  if (legacy) db.exec('DELETE FROM console_owner WHERE id=2')
+  db.close()
+}
+
+const nextMinor = (dev: bigint) => dev ^ 3n
+
 describe('数据目录的锁', () => {
+  it.each([
+    ['新记录', false, BEFORE_BOOT],
+    ['新记录没重启', false, undefined],
+    ['旧版记录', true, BEFORE_BOOT],
+  ] as const)('磁盘设备号变了仍认得自己异常退出留下的锁（%s）', (_, legacy, startedAt) => {
+    const dir = scratchDir()
+    leaveInterrupted(dir, startedAt)
+    renumberDevice(dir, nextMinor, legacy)
+    expect(lockState(dir)).toBe('interrupted')
+    const lock = acquireDataDirLock(dir, MINE)
+    expect(lock.ok).toBe(true)
+    if (lock.ok) lock.release()
+    expect(lockState(dir)).toBe('free')
+  })
+
+  it.each([
+    ['本次开机后写的', nextMinor, undefined],
+    ['换了另一类设备', (dev: bigint) => dev + 0x100n, BEFORE_BOOT],
+  ] as const)('旧版记录的设备号对不上又不能用重启解释时不接管（%s）', (_, change, startedAt) => {
+    const dir = scratchDir()
+    leaveInterrupted(dir, startedAt)
+    renumberDevice(dir, change, true)
+    expect(lockState(dir)).toBe('unknown')
+    expect(acquireDataDirLock(dir, MINE)).toMatchObject({ ok: false, unsafe: true })
+  })
+
+  it('旧版程序仍能核对新记录', () => {
+    const dir = scratchDir()
+    leaveInterrupted(dir)
+    const proof = () => {
+      const db = new DatabaseSync(join(dir, OWNER_GUARD), { readOnly: true })
+      try {
+        return db.prepare('SELECT proof FROM console_owner WHERE id=1').get()?.proof
+      } finally {
+        db.close()
+      }
+    }
+    const written = proof()
+    renumberDevice(dir, (dev) => dev, false)
+    expect(proof()).toBe(written)
+  })
+
+  it('重启后进程号被别的程序用了，按写锁判断原进程已退出', () => {
+    const dir = scratchDir()
+    leaveInterrupted(dir, BEFORE_BOOT)
+    const reused = () => true
+    expect(activeLock(dir, reused)).toBeNull()
+    expect(lockState(dir, reused)).toBe('interrupted')
+    const lock = acquireDataDirLock(dir, MINE, reused)
+    expect(lock.ok).toBe(true)
+    if (lock.ok) lock.release()
+
+    leaveInterrupted(dir)
+    expect(lockState(dir, reused)).toBe('active')
+    expect(acquireDataDirLock(dir, MINE, reused).ok).toBe(false)
+  })
+
+  it('系统时间不准让活锁看着早于开机时，写锁还被占着就不接管', () => {
+    const dir = scratchDir()
+    leaveInterrupted(dir, BEFORE_BOOT)
+    const holder = new DatabaseSync(join(dir, OWNER_GUARD))
+    try {
+      holder.exec('BEGIN IMMEDIATE')
+      const alive = () => true
+      expect(activeLock(dir, alive)?.instanceId).toBeTruthy()
+      expect(lockState(dir, alive)).toBe('active')
+      expect(acquireDataDirLock(dir, MINE, alive).ok).toBe(false)
+    } finally {
+      holder.close()
+    }
+  })
+
+  it.each(['空锁目录', '没写完的记录'])('启动到一半留下的锁（%s）说不清归属，原样保留', (left) => {
+    const dir = scratchDir()
+    const held = acquireDataDirLock(dir, MINE)
+    if (held.ok) held.release()
+    const lock = join(dir, DATA_DIR_LOCK_FILE)
+    mkdirSync(lock)
+    if (left === '没写完的记录') writeFileSync(join(lock, '6f0c4d1e-0000-4000-8000-000000000000'), '{"pid":')
+    const files = readdirSync(lock)
+    expect(lockState(dir)).toBe('unknown')
+    expect(acquireDataDirLock(dir, MINE)).toMatchObject({ ok: false, unsafe: true })
+    expect(readdirSync(lock)).toEqual(files)
+  })
+
   it.each(['', '-wal', '-journal', '-shm'])('只有异常互斥文件 %s 时状态说明路径，保留原件并拒绝启动', (suffix) => {
     const dir = scratchDir()
     const file = join(dir, OWNER_GUARD + suffix)

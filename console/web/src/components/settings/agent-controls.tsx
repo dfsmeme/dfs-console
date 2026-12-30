@@ -1,3 +1,4 @@
+import { ErrorText } from '@dfs/ui/components/error-text'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -20,7 +21,8 @@ import { type ProviderId, type ProviderStatus, providerSettingKey } from '../../
 import { manageAgentsCopy } from '../../copy/components/settings/manage-agents'
 import { providerSettingsCopy } from '../../copy/components/settings/provider-settings'
 import { useCopy } from '../../lib/language'
-import { agentState, PROVIDER_STATUS_DOTS } from './provider-status'
+import { agentState, neverSignedIn, PROVIDER_STATUS_DOTS } from './provider-status'
+import { RedactedText } from './redacted-text'
 
 export function focusAgent(id: ProviderId) {
   focusSoon(
@@ -41,14 +43,30 @@ export function useActionError() {
   return [error, setError] as const
 }
 
-export function StatusDot({ status, enabled }: { status: ProviderStatus | undefined; enabled: boolean }) {
-  const { key } = agentState(status, enabled)
-  if (key !== 'warning' && key !== 'error') return null
+export function AgentStatus({ status, enabled }: { status: ProviderStatus | undefined; enabled: boolean }) {
+  const copy = useCopy(providerSettingsCopy)
+  const { key, headline, detail } = agentState(status, enabled)
+  const reason = neverSignedIn(status) ? null : detail
+  const email = enabled && status?.enabled && status.loggedIn && !status.preparing ? status.account?.email : null
   return (
-    <span
-      className={cn('me-1.5 inline-block size-1.5 shrink-0 rounded-full align-middle', PROVIDER_STATUS_DOTS[key])}
-      aria-hidden="true"
-    />
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <span className={cn('min-w-0', reason && 'relative z-10')}>
+        <span
+          className={cn('me-1.5 inline-block size-1.5 rounded-full align-middle', PROVIDER_STATUS_DOTS[key])}
+          aria-hidden="true"
+        />
+        <ErrorText text={reason ?? headline} />
+      </span>
+      {email && reason && status?.account?.plan ? <span>{status.account.plan}</span> : null}
+      {email ? (
+        <RedactedText
+          key={email}
+          value={email}
+          label={copy.toggleEmail}
+          className="relative z-10 max-w-full truncate aria-pressed:whitespace-normal aria-pressed:break-all aria-pressed:text-start"
+        />
+      ) : null}
+    </div>
   )
 }
 

@@ -14,5 +14,6 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ['./scripts/test-setup.ts'],
     include: ['server/**/*.test.ts', 'web/src/**/*.test.ts', 'scripts/**/*.test.ts'],
     css: { include: [/index\.css/] },
+    experimental: { recordDependencies: true },
   },
 }))

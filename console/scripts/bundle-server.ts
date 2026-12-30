@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, type Plugin, transform } from 'esbuild'
 import { editionDefine } from './edition.ts'
@@ -7,19 +7,9 @@ import { editionDefine } from './edition.ts'
 const mode = process.argv.includes('--main') ? 'main' : process.argv.includes('--personal') ? 'personal' : 'release'
 const release = mode === 'release'
 const consoleDir = fileURLToPath(new URL('../', import.meta.url))
-const development = process.argv.includes('--development')
-if (development && mode !== 'personal') throw new Error('联调构建要带 --personal')
-const outfile = development
-  ? process.argv[process.argv.indexOf('--development') + 1]
-  : fileURLToPath(new URL(release ? '../dist-release/server.js' : '../dist-personal/server.js', import.meta.url))
-if (
-  !outfile ||
-  (development &&
-    (!isAbsolute(outfile) ||
-      resolve(outfile).startsWith(resolve(consoleDir, '..') + sep) ||
-      !outfile.endsWith('/app/console/dist-personal/server.js')))
+const outfile = fileURLToPath(
+  new URL(release ? '../dist-release/server.js' : '../dist-personal/server.js', import.meta.url),
 )
-  throw new Error('联调服务只写入独立的暂存目录')
 const webDir = fileURLToPath(new URL(release ? '../dist-release/web/' : '../dist/', import.meta.url))
 
 const SUBSCRIPTION_MARKERS = ['claude auth login', 'subscriptionType', '终端里的登录']
@@ -55,7 +45,7 @@ async function bundle(entry: string, out: string, format: 'esm' | 'cjs' = 'esm')
     target: 'node24',
     minifySyntax: true,
     legalComments: 'none',
-    define: { ...editionDefine(mode), __DFS_DEVELOPMENT__: JSON.stringify(development) },
+    define: editionDefine(mode),
     plugins: format === 'cjs' ? [] : [externalPackages],
     logLevel: 'warning',
   })
@@ -66,23 +56,16 @@ async function bundle(entry: string, out: string, format: 'esm' | 'cjs' = 'esm')
     minifySyntax: true,
     legalComments: 'none',
   })
-  if (
-    !development &&
-    (folded.code.includes('DFS_CONSOLE_DEV_VERIFY') || folded.code.includes('function developmentHost('))
-  )
-    throw new Error('常规包里不能带联调启动器的换版入口')
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(out, folded.code)
 }
 
 await bundle('server/main.ts', outfile)
 await bundle('server/migration-listener.ts', join(dirname(outfile), 'migration-listener.js'))
-if (!development) {
-  await bundle('server/service/cli.ts', join(dirname(outfile), 'service.js'))
-  await bundle('server/service/resume-monitor.ts', join(dirname(outfile), 'resume-monitor.js'))
-  await bundle('server/service/launcher.ts', join(dirname(outfile), 'launcher.js'))
-  await bundle('server/service/mac-main.ts', join(dirname(outfile), 'mac-entry.cjs'), 'cjs')
-}
+await bundle('server/service/cli.ts', join(dirname(outfile), 'service.js'))
+await bundle('server/service/resume-monitor.ts', join(dirname(outfile), 'resume-monitor.js'))
+await bundle('server/service/launcher.ts', join(dirname(outfile), 'launcher.js'))
+await bundle('server/service/mac-main.ts', join(dirname(outfile), 'mac-entry.cjs'), 'cjs')
 
 if (mode !== 'personal') {
   const setupCheck = join(dirname(outfile), 'setup-check.cjs')

@@ -24,7 +24,7 @@ agent/find.md        给助手的流程和目录：先查再答、怎么找一�
 server/main.ts       Node HTTP 服务：先过鉴权，按 --base 去掉前缀；上传的 PATCH 和文件（原文件、压缩版、缩略图）自己处理，其余 /api 交给 Hono，/mcp 给助手，页面默认读 dist/，开发模式交给 Vite
 server/raw-routes.ts 上传的 PATCH 和远程素材预览文件的地址：解开 ID、解不开的回 400
 server/plugin.ts     插件的 ID 和名字（名字在 copy/plugin.ts），鉴权的 Cookie 名和拒绝的说明用；鉴权、路径、事件流、启动、给助手的语言在 `@dfs/plugin-server`
-server/config.ts     数据、缓存目录，工作台地址，存储配置（工作台给的或单独运行时的默认）
+server/config.ts     存储配置（工作台给的或单独运行时的默认）；数据、缓存目录和工作台地址用 @dfs/plugin-server/config
 server/storage.ts    存储的闸门：当前目录、写存储都经它；换目录时打断能打断的写、等别的写完再回、不开始新的写
 server/db.ts         自己的库和表（assets、asset_locations、linked_sources、source_projects、asset_projects、asset_refs、asset_favorites、collections、collection_items、uploads、file_hashes）
 server/library.ts    素材的增删改查：按来源、目录、项目（关联、带入、使用）、种类、名字筛，按名字（自然排序）、添加时间、大小排，项目的计数；工程的引用（整份换、按项目去掉）
@@ -79,7 +79,7 @@ web/                 Vite + React 页面，@ 指向 web/src
   src/lib/api.ts     接口和事件流
   src/lib/library-feed.ts 列表、详情和事件流按版本衔接：回复包含了事件就不重读，探测结果只更新一个素材
   src/lib/request.ts 发请求：连不上、回的不是 JSON 时照出错说明的写法给出中文的原因
-  src/lib/host.ts    嵌在工作台里时收工作台发来的主题、视图布局（布局记在 <html data-layout>）和显示没显示（`useHostVisible`），发 ui/create-project 请求新建项目、ui/open-view 跳到工程的剪辑、ui/compose 把素材交给助手，弹框开着时告诉工作台、收工作台转来的关弹框（`useHostModal`）
+  src/lib/host.ts    和工作台的消息往来用 `@dfs/ui/lib/host`，这里只留素材自己的：新建项目的返回、跳到工程的剪辑、单独打开时的说法
   src/components/    种类的小标、波形、路径前面换成 ~（path-text.tsx，包一层 `@dfs/ui` 的 PathText）
 vite.config.ts       root 是 web/，打包输出到 dist/
 ```
@@ -90,7 +90,7 @@ vite.config.ts       root 是 web/，打包输出到 dist/
 - 颜色只用主题变量（`web/src/index.css`），亮色和暗色都要成立；盖在画面上的时长、进度小标可以用固定的黑底白字
 - 界面组件和通用小件（coss 组件、右键菜单、主题、语言、事件流、弹框告诉工作台、全屏、路径、出错说明、载入中）从 `@dfs/ui` 引用（`packages/ui/AGENTS.md`），插件里不另写一份；要改就改包
 - `index.css` 先引 `@dfs/ui/theme.css`（coss 的主题、字体、base 层）和 `@dfs/ui/plugin-layout.css`（`sm`、`max-sm` 认视图布局），后面是素材自己的：`wide` 断点，一段 `@theme inline` 加 `:root`、`.dark` 放六种素材的颜色 `--kind-*`
-- 断点：`sm:`、`max-sm:` 认视图布局（嵌在工作台里时看 `<html data-layout>`，由 `lib/host.ts` 按工作台的消息设；单独打开时没有这个属性，看窗口宽度，在 768px 换），coss 组件的尺寸靠它们；素材自己按实际宽度的排列用 `wide:`（≥ 640px），不用 `sm:`
+- 断点：`sm:`、`max-sm:` 认视图布局（嵌在工作台里时看 `<html data-layout>`，由 `@dfs/ui/lib/host` 按工作台的消息设；单独打开时没有这个属性，看窗口宽度，在 768px 换），coss 组件的尺寸靠它们；素材自己按实际宽度的排列用 `wide:`（≥ 640px），不用 `sm:`
 - coss ui 有的组件（按钮、输入框、选择框、分段控件、单选组、切换、滑块、弹框、确认弹框、命令面板、按键、侧滑、卡片、徽标、空状态、骨架、进度、提示条、警示、表单字段、滚动区、表格、提示、菜单）一律用 `@dfs/ui/components/ui/` 里的，不自己写；缩略图墙、波形、拖文件的遮罩这类它没有的，用主题变量和这些组件拼
 - 界面文字用中文，标识符用英文，对照见 `docs/glossary.md`；素材种类的中文名用 `@dfs/contracts` 的 `ASSET_KIND_LABELS`，不另写
 - 不引用工作台或别的插件的代码，共用的约定放 `packages/contracts`（素材的格式和接口路径在 `assets.ts`）；不写视频工程里的任何文件，工程的素材清单和拉下来的文件归剪辑（`docs/specs/assets.md` 的"工程的引用"）

@@ -7,6 +7,9 @@ import {
   type ItemUsesRequest,
   LocalizedText,
   PLUGIN_TOKEN_HEADER,
+  type PluginId,
+  PROJECT_ITEMS_CHANGED_EVENT,
+  type ProjectId,
   pluginBase,
   type UnansweredUses,
   USED_ITEMS_CHANGED_EVENT,
@@ -174,12 +177,29 @@ export class ItemUses {
     return answer
   }
 
-  async changed(pluginId: string) {
+  async changed(pluginId: string, projectId: string | null) {
     const { host } = this.#options
+    const followers = new Set<string>(
+      projectId === null
+        ? []
+        : host.plugins
+            .filter((plugin) => plugin.manifest.events?.items.some((id) => id === pluginId))
+            .map((plugin) => plugin.manifest.id),
+    )
+    const told = followers.size
+      ? host.notify(
+          {
+            type: PROJECT_ITEMS_CHANGED_EVENT,
+            projectId: projectId as ProjectId,
+            plugin: pluginId as PluginId,
+          },
+          (id, of) => of === projectId && followers.has(id),
+        )
+      : null
     const changed = host.plugins.find((plugin) => plugin.manifest.id === pluginId)
     const kinds = (changed?.manifest.items?.kinds ?? []).map((kind) => kind.id)
     const users = new Set<string>(kinds.flatMap((kind) => this.#users(kind).map((plugin) => plugin.manifest.id)))
-    if (!users.size) return
-    await host.notify({ type: USED_ITEMS_CHANGED_EVENT, kinds }, (id) => users.has(id))
+    if (users.size) await host.notify({ type: USED_ITEMS_CHANGED_EVENT, kinds }, (id) => users.has(id))
+    await told
   }
 }

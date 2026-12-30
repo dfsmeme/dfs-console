@@ -128,6 +128,7 @@ export function addressForHost(addresses: ConsoleAddress[], host: string | undef
       if (!known) return false
       if (entry.kind === 'local' && LOOPBACK_NAMES.has(known.hostname))
         return LOOPBACK_NAMES.has(wanted.hostname) && wanted.port === known.port
+      if (known.protocol === 'https:') return known.host === parseHost(`https://${host}`)?.host
       return known.host === wanted.host
     }) ?? null
   )

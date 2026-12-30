@@ -4,8 +4,6 @@ import {
   approvalRevealDelta,
   distanceToEnd,
   FOLLOW_SLACK,
-  JUMP_BUTTON_ZONE,
-  jumpCoversActions,
   keepsFollowing,
 } from './approval-scroll'
 
@@ -31,30 +29,6 @@ describe('approvalRevealDelta', () => {
   it('卡片比可见的高时对齐下沿，按钮一定看得见', () => {
     expect(approvalRevealDelta(view, { top: 0, bottom: 900 })).toBe(900 + APPROVAL_REVEAL_MARGIN - 700)
     expect(approvalRevealDelta(view, { top: 150, bottom: 760 })).toBe(760 + APPROVAL_REVEAL_MARGIN - 700)
-  })
-})
-
-describe('jumpCoversActions', () => {
-  const box = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ top, bottom }) })
-  const viewport = box(view.top, view.bottom)
-  it('批准按钮在底部"跳到最新"那一条里时算盖住', () => {
-    expect(jumpCoversActions(viewport, [box(670, 702)])).toBe(true)
-    expect(jumpCoversActions(viewport, [box(620, 700 - JUMP_BUTTON_ZONE + 1)])).toBe(true)
-  })
-
-  it('同一集合增删、替换时只量到第一处遮挡，空时不读布局', () => {
-    const unused = {
-      getBoundingClientRect: () => {
-        throw new Error('不应读取')
-      },
-    }
-    const rows = [box(300, 332), box(710, 742)]
-    expect(jumpCoversActions(viewport, rows)).toBe(false)
-    rows[1] = box(650, 690)
-    rows.push(unused)
-    expect(jumpCoversActions(viewport, rows)).toBe(true)
-    rows.length = 0
-    expect(jumpCoversActions(unused, rows)).toBe(false)
   })
 })
 

@@ -2,7 +2,7 @@ import { PLUGIN_CARD_QUERY } from '@dfs/contracts'
 import { blockNativeMenu } from '@dfs/ui/lib/use-context-menu'
 import { useEffect } from 'react'
 import { useRevision } from '@/lib/api'
-import { embedded, onViewParams, postViewParams } from '@/lib/host'
+import { embedded, onViewParams, postViewParams, useSelectedRefs } from '@/lib/host'
 import { PICKING } from '@/lib/refer'
 import {
   navigate,
@@ -41,6 +41,7 @@ function Library() {
   const state = useViewState()
   const revision = useRevision()
   const list = state.page === 'list' ? state : rememberedList()
+  useSelectedRefs(state.page === 'style' || state.page === 'effect' ? [{ kind: state.page, id: state.id }] : null)
   useEffect(blockNativeMenu, [])
   useEffect(() => {
     if (keptOf(NEW_KEPT) && readViewState(window.location.search).page === 'list') void navigate({ page: 'new' })

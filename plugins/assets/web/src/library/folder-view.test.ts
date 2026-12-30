@@ -48,6 +48,11 @@ describe('文件夹', () => {
 })
 
 describe('长名字', () => {
+  it('同名前缀的截图保留独立编号和扩展名', () => {
+    const name = 'Offline workflow - screenshot 32.png'
+    expect(splitTail(name)).toEqual(['Offline workflow - screenshot ', '32.png'])
+  })
+
   it('短名不拆，长名留住结尾，表情不拆坏', () => {
     expect(splitTail('C0001.MP4')).toEqual(['C0001.MP4', ''])
     const long = '录屏 2026-12-15 设置页 final_v3.mp4'

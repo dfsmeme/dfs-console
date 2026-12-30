@@ -362,6 +362,55 @@ export function guideText(sources: readonly AgentSource[], engine: Engine | null
   ].join('\n\n')
 }
 
+export interface GuideTopic {
+  topic: string
+  title: string
+  summary: string
+}
+
+export function guideTopics(sources: readonly AgentSource[], language: Language) {
+  const plugins: GuideTopic[] = sources.flatMap((source) => {
+    const parts = guideOf(source, language).filter((part) => !part.problem && !part.flow)
+    const separator = textOf(language).nameSeparator
+    return parts.length
+      ? [
+          {
+            topic: source.plugin,
+            title: localized(source.name, language),
+            summary: parts.map((part) => localized(part.title, language)).join(separator),
+          },
+        ]
+      : []
+  })
+  const skills: GuideTopic[] = usableSkills(sources).map((skill) => {
+    const { title, summary } = skillIn(skill, language)
+    return { topic: skill.name, title, summary }
+  })
+  return { plugins, skills }
+}
+
+export function guideOn(
+  sources: readonly AgentSource[],
+  topic: string | null,
+  engine: Engine | null,
+  language: Language,
+): string | null {
+  const removed = removedNames(sources)
+  const marked = (texts: readonly string[]) =>
+    [
+      ...(removed.some((name) => texts.some((text) => text.includes(name))) ? [removedNote(removed, language)] : []),
+      ...texts.map((text) => markRemoved(text, removed, language)),
+    ].join('\n\n')
+  const placed = placedGuide(sources, engine, language)
+  if (topic === null)
+    return marked([workNote(language), ...placed.filter(({ part }) => part.flow).map(({ text }) => text)])
+  const skill = usableSkills(sources).find(({ name }) => name === topic)
+  if (skill) return marked([skillIn(skill, language).body])
+  if (removed.includes(topic)) return removedNote([topic], language)
+  const parts = placed.filter(({ source, part }) => source.plugin === topic && !part.flow)
+  return parts.length ? marked(parts.map(({ text }) => text)) : null
+}
+
 export interface WorktreePlace {
   branch: string
   dir: string

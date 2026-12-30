@@ -3,13 +3,13 @@ import type { EffectBrief, StoryboardBrief } from '@dfs/contracts'
 import type { AdoptAssets } from '@dfs/plugin-server/adopt'
 import { LibraryClient } from '@dfs/plugin-server/host-client'
 import { type FrameGrabber, Media } from '@dfs/plugin-server/media'
+import type { Op } from '@dfs/plugin-server/ops'
 import { FakeLibrary, fakeShrinker, PNG, PROJECT_ID, tempDir } from '@dfs/plugin-server/testing'
 import { createApp } from './app.ts'
 import { type Database, openDatabase } from './db.ts'
 import { FrameBlocks } from './frame-blocks.ts'
 import { FrameThumbs, type ThumbTimings } from './frame-thumbs.ts'
 import { STANDALONE_LIBRARY, StoryboardClient, StylesClient } from './host-client.ts'
-import type { Op } from './ops.ts'
 import { Service } from './service.ts'
 import { MediaNotReady, type Snapshot, type SnapshotRequest, type SnapshotTaker } from './snapshots.ts'
 
@@ -102,6 +102,7 @@ export async function setup(
     cacheDir?: string
     timings?: ThumbTimings
     adopt?: AdoptAssets
+    now?: () => number
   } = {},
 ) {
   const dir = options.dir ?? tempDir()
@@ -136,7 +137,7 @@ export async function setup(
     snapshots,
     blocks: new FrameBlocks(cacheDir),
     ...(options.adopt ? { adopt: options.adopt } : {}),
-    now: () => ++clock,
+    now: options.now ?? (() => ++clock),
   })
   const thumbs = new FrameThumbs({
     source: service,

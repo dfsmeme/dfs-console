@@ -22,7 +22,7 @@ export async function listEffects(host: HostClient | null) {
 export async function effectCover(host: HostClient | null, id: string): Promise<Response> {
   if (!host || !EffectId.safeParse(id).success) return new Response(null, { status: 204 })
   try {
-    const res = await host.call(null, STYLES_PLUGIN_ID, EFFECTS_API.cover(id), {
+    const res = await host.callPlugin(null, STYLES_PLUGIN_ID, EFFECTS_API.cover(id), {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (res.status !== 200 || !res.body) return new Response(null, { status: 204 })

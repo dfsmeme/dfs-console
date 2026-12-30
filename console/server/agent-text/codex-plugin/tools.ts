@@ -8,12 +8,15 @@ export const codexToolsText = bilingual({
       '按名字、种类、来源、时长、转写、收藏和合集查素材，最新传的在前。默认只查这个项目的素材；scope 写 library 查整个素材库，要用户在授权时一起允许。每行一个：ID | 名字 | 相对路径（如有） | 种类 | 时长 | 宽×高。详情用 get_asset 看，画面用 look_at_asset 看',
     assetScope: 'project 只查这个项目（默认），library 查整个素材库',
     getTopic: '读这个项目选定的选题大纲、商单要求（brief）和已采用的资料，只读',
-    editLayers:
-      '改时间线的图层。照 get_edit 给的 revision 写，期间被改过就拒绝，重读后再改。改动按顺序做，有一个不对就都不写。图层超出片长时片长自动变长。裁切、局部放大和字段的写法见 skill『dfs-timeline』',
+    getGuide:
+      '读 DFS 的专业做法和标准，和工作台助手用的是同一份。动手前按任务读一个 topic，一个对话里读过的不必再读。不写 topic 给通用规矩和目录。读它不用授权。写了 project 会带上这个项目自己的约定和它的工程的做法，要先有这个项目的授权',
+    guideTopic:
+      '不写是通用规矩和目录。插件名：storyboard 分镜和风格的规矩、shotlist 镜头和动效、editor 剪辑、出片、检查和发布准备、assets 找素材、styles 风格、topics 选题。也可以写目录里的 skill 名',
+    guideProject: '可不写。已授权的 DFS 项目 ID',
     listProjects:
-      '列出这台电脑上 DFS 的项目：名字、ID 和这个对话有没有授权。只有名字和 ID，项目里的内容要先用 use_project 让用户允许',
+      '列出这台电脑上 DFS 的项目：名字、ID、这个对话有没有授权，以及哪个是这个对话当前的项目。只有名字和 ID，项目里的内容要先用 use_project 让用户允许',
     useProject:
-      '请用户允许这个 Codex 对话使用一个 DFS 项目。会弹出确认，由用户选项目和权限。不写 project 时让用户自己挑。已经允许过就直接返回。用户拒绝后不要自己再问',
+      '请用户允许这个 Codex 对话使用一个 DFS 项目。会弹出确认，由用户选项目和权限。一个对话只改当前的项目，请求 edit 或 render 时用户同意就换到这个项目。不写 project 时让用户自己挑。已经允许过就直接返回。用户拒绝后不要自己再问',
     askedProject: '想用的项目 ID。不写时让用户在确认框里选',
     access: '要用到的最高权限：read 只看，edit 能改分镜和时间线，render 还能出片。按这次要做的事写，不多要',
     library: '用户要从别的项目或整个素材库里找素材、看风格库时写 true',
@@ -23,6 +26,7 @@ export const codexToolsText = bilingual({
       '撤销这个对话做的一次改动，不写 change 就撤最近一次。只退这一次改的地方，用户之后手改过的不覆盖，有重叠时请用户确认或停下说明',
     change: '改动 ID，chg_ 开头，来自改动的结果或 list_changes',
     titles: {
+      getGuide: '读 DFS 的做法',
       listProjects: '看 DFS 项目',
       useProject: '请求使用 DFS 项目',
       releaseProject: '收回项目授权',
@@ -30,7 +34,7 @@ export const codexToolsText = bilingual({
       undoChange: '撤销改动',
     },
     instructions:
-      'DFS Console 管视频项目、素材、分镜、时间线和出片。做视频时先读 skill『dfs-video』。每个工具都要写 project，没有授权先用 use_project 请用户允许。改之前先读，照读到的版本写。返回里 /p/、/g/ 开头的地址在 Codex 里点不开，不要写给用户，要看界面用 open_workbench。面板给用户自己点，不用电脑操作去点或读它。',
+      'DFS Console 管视频项目、素材、分镜、时间线和出片。做视频时先读 skill『dfs-video』，专业做法用 get_guide 按需读。每个工具都要写 project，没有授权先用 use_project 请用户允许。改之前先读，照读到的版本写。返回里 /p/、/g/ 开头的地址在 Codex 里点不开，不要写给用户，要看界面用 open_workbench。面板给用户自己点，不用电脑操作去点或读它。',
     noThread: '认不出是哪个 Codex 对话，不能授权项目。请更新 Codex 后重试，界面仍可以用 open_workbench 打开',
     badVersion: 'DFS Console 换过版本，请重开这个 Codex 对话再试',
     noProject: (id: string) => `没有这个项目：${id}。用 list_projects 看有哪些`,
@@ -38,7 +42,7 @@ export const codexToolsText = bilingual({
     needScope: (name: string, scope: string) =>
       `这个对话对「${name}」的权限不够，要 ${scope}。用 use_project 请用户放开`,
     needLibrary:
-      '这次授权只包括这个项目自己的素材。要用整个素材库或风格库，用 use_project 并写 library: true 请用户允许',
+      '这次授权只包括这个项目自己的素材和它用的风格。要用整个素材库或风格库，用 use_project 并写 library: true 请用户允许',
     otherAsset: (id: string) =>
       `素材 ${id} 不在这个项目里，或者找不到。要用整个素材库里的，用 use_project 并写 library: true 请用户允许`,
     remoteAsset: '只能用这台电脑上的素材',
@@ -77,6 +81,10 @@ export const codexToolsText = bilingual({
     released: (name: string) => `已收回对「${name}」的授权`,
     none: '还没有项目。请用户先在 DFS Console 里新建一个',
     accessNone: '未授权',
+    currentMark: '这个对话当前的项目',
+    otherProject: (name: string, current: string | null) =>
+      `${current ? `用户现在让这个对话用「${current}」` : '用户没有给这个对话选项目'}，没有改「${name}」。用户就是要改「${name}」时，用 use_project 请他确认换过去`,
+    askLeave: (name: string) => `同意后，这个对话改用新的项目，不再改「${name}」。`,
     accessLine: (scope: string, library: boolean) => `已授权 ${scope}${library ? '，含整个素材库' : ''}`,
     askOne: (name: string, scope: string) =>
       `允许这个 Codex 对话使用 DFS 项目「${name}」吗？这次需要：${scope}。只对这个对话有效，随时可以收回`,
@@ -84,7 +92,7 @@ export const codexToolsText = bilingual({
     fieldProject: '项目',
     fieldAccess: '权限',
     fieldLibrary: '也能查整个素材库和风格库',
-    scopes: { read: '只看', edit: '能改分镜和时间线', render: '能改，也能出片' },
+    scopes: { read: '只看（含项目约定和它用的风格）', edit: '能改分镜和时间线', render: '能改，也能出片' },
   },
   en: {
     project:
@@ -95,12 +103,15 @@ export const codexToolsText = bilingual({
       "Find assets by name, kind, source, duration, transcript, favorite or collection, newest first. Searches this project's assets by default; scope library searches the whole library, which the user must allow together with the project. One per line: ID | name | relative path (if any) | kind | duration | width×height. Use get_asset for details and look_at_asset for the picture",
     assetScope: 'project searches this project only (default); library searches the whole library',
     getTopic: "Read this project's chosen outline, sponsor requirements (brief) and adopted materials. Read-only",
-    editLayers:
-      'Edit timeline layers against the revision from get_edit. If they changed since, the edit is refused: read again first. Changes run in order, and if one is wrong nothing is written. The duration grows when layers run past it. For cropping, zooming into a part and the fields, see the "dfs-timeline" skill',
+    getGuide:
+      "Read DFS's methods and standards, the same text the console's own assistant uses. Read the topic for the task before starting; no need to read one again in the same conversation. Without topic it gives the general rules and the list of topics. Needs no access. With project it adds that project's own conventions and the rules for its engine, which needs access to the project first",
+    guideTopic:
+      'Leave out for the general rules and the list. Plugin names: storyboard (panels and style rules), shotlist (shots and motions), editor (editing, rendering, checks, publishing preparation), assets (finding assets), styles, topics. Skill names from the list work too',
+    guideProject: 'Optional. ID of a DFS project this conversation may use',
     listProjects:
-      'List the DFS projects on this computer: name, ID and whether this conversation may use each one. Names and IDs only; what is inside needs the user to allow it through use_project',
+      'List the DFS projects on this computer: name, ID, whether this conversation may use each one, and which one it currently works on. Names and IDs only; what is inside needs the user to allow it through use_project',
     useProject:
-      'Ask the user to let this Codex conversation use a DFS project. A confirmation appears where the user picks the project and the access. Leave out project to let the user choose. Returns at once if already allowed. If the user declines, do not ask again on your own',
+      'Ask the user to let this Codex conversation use a DFS project. A confirmation appears where the user picks the project and the access. A conversation only changes its current project, so agreeing to edit or render moves it to that project. Leave out project to let the user choose. Returns at once if already allowed. If the user declines, do not ask again on your own',
     askedProject: 'The project ID wanted. Leave out to let the user pick in the confirmation',
     access:
       'The highest access needed: read only looks, edit can change the storyboard and timeline, render can also render. Ask for what this task needs and no more',
@@ -113,6 +124,7 @@ export const codexToolsText = bilingual({
       'Undo one change made by this conversation, the latest when change is left out. Only reverts what that change touched and never overwrites later manual edits: where they overlap, the user confirms or it stops and explains',
     change: 'Change ID starting with chg_, from the result of a change or list_changes',
     titles: {
+      getGuide: 'Read DFS guidance',
       listProjects: 'List DFS projects',
       useProject: 'Ask to use a DFS project',
       releaseProject: 'Give up project access',
@@ -120,7 +132,7 @@ export const codexToolsText = bilingual({
       undoChange: 'Undo a change',
     },
     instructions:
-      'DFS Console holds the video projects, assets, storyboards, timelines and renders. For video work read the "dfs-video" skill first. Every tool needs project; without access, ask the user through use_project. Read before editing and write against the version you read. Addresses starting with /p/ or /g/ in results do not open in Codex, so never show them to the user; use open_workbench for the interface.',
+      'DFS Console holds the video projects, assets, storyboards, timelines and renders. For video work read the "dfs-video" skill first, and get_guide for methods as needed. Every tool needs project; without access, ask the user through use_project. Read before editing and write against the version you read. Addresses starting with /p/ or /g/ in results do not open in Codex, so never show them to the user; use open_workbench for the interface.',
     noThread:
       "Can't tell which Codex conversation this is, so no project can be allowed. Update Codex and try again. open_workbench still opens the interface",
     badVersion: 'DFS Console was updated. Reopen this Codex conversation and try again',
@@ -129,7 +141,7 @@ export const codexToolsText = bilingual({
     needScope: (name: string, scope: string) =>
       `This conversation needs ${scope} access to "${name}". Ask the user through use_project`,
     needLibrary:
-      "Access covers this project's own assets only. For the whole asset or style library, call use_project with library: true to ask the user",
+      "Access covers this project's own assets and the styles it uses. For the whole asset or style library, call use_project with library: true to ask the user",
     otherAsset: (id: string) =>
       `Asset ${id} isn't in this project or doesn't exist. To use the whole library, call use_project with library: true to ask the user`,
     remoteAsset: 'Only assets on this computer can be used',
@@ -170,6 +182,11 @@ export const codexToolsText = bilingual({
     released: (name: string) => `Access to "${name}" was given up`,
     none: 'No projects yet. Ask the user to create one in DFS Console first',
     accessNone: 'no access',
+    currentMark: 'the project this conversation currently works on',
+    otherProject: (name: string, current: string | null) =>
+      `${current ? `The user now has this conversation working on "${current}"` : 'The user has not chosen a project for this conversation'}, so "${name}" was not changed. If the user does mean "${name}", ask them to confirm the switch through use_project`,
+    askLeave: (name: string) =>
+      `If you agree, this conversation moves to the new project and no longer changes "${name}".`,
     accessLine: (scope: string, library: boolean) => `${scope} access${library ? ', with the whole library' : ''}`,
     askOne: (name: string, scope: string) =>
       `Let this Codex conversation use the DFS project "${name}"? It needs: ${scope}. Applies to this conversation only, and you can take it back any time`,
@@ -178,6 +195,10 @@ export const codexToolsText = bilingual({
     fieldProject: 'Project',
     fieldAccess: 'Access',
     fieldLibrary: 'Also search the whole asset and style libraries',
-    scopes: { read: 'Look only', edit: 'Change the storyboard and timeline', render: 'Change and render' },
+    scopes: {
+      read: 'Look only (with its conventions and the styles it uses)',
+      edit: 'Change the storyboard and timeline',
+      render: 'Change and render',
+    },
   },
 })

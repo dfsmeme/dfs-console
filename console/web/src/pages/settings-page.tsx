@@ -20,18 +20,20 @@ import { StorageSettingsPanel } from '@/components/settings/storage-settings'
 import { UpdateSettingsPanel } from '@/components/settings/update-settings'
 import { ContentFrame } from '@/components/shell/app-shell'
 import { ContentPage, type Crumb } from '@/components/shell/content-header'
+import { codexPluginBridge } from '@/lib/codex-plugin'
 import { type DeviceList, useDevices } from '@/lib/devices'
 import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { WIDE_QUERY } from '@/lib/layout'
 import { type LocalServiceState, useLocalService } from '@/lib/local-service'
 import { providerPreferences } from '@/lib/providers'
 import { focusSoon } from '@/lib/refocus'
-import { navigate, useMediaQuery } from '@/lib/router'
+import { Link, navigate, useMediaQuery } from '@/lib/router'
 import { reloadSettings } from '@/lib/settings'
 import { DEFAULT_SECTION, type SettingsSectionEntry, settingsPath } from '@/lib/settings-sections'
 import { reloadStorage } from '@/lib/storage'
 import { useSettingsSection } from '@/lib/use-settings-section'
 import { PROVIDERS_SECTION, type SettingsSnapshot } from '../../../shared/api'
+import { settingsSectionsCopy } from '../copy/lib/settings-sections'
 import { settingsPageCopy } from '../copy/pages/settings-page'
 import { useCopy } from '../lib/language'
 
@@ -113,6 +115,7 @@ function useSectionFocus(section: string | null | undefined, wide: boolean) {
 export function SettingsPage() {
   const copy = useCopy(settingsPageCopy)
 
+  const labels = useCopy(settingsSectionsCopy)
   const wide = useMediaQuery(WIDE_QUERY)
   const devices = useDevices()
   const { path, snapshot, state } = useSettingsSection()
@@ -148,6 +151,11 @@ export function SettingsPage() {
       <SettingsPageContainer
         wide={state.kind === 'ready' && (state.section.panel === 'about' || state.section.panel === 'updates')}
       >
+        {current?.panel === 'provider' && current.provider === 'codex' && codexPluginBridge() ? (
+          <Link to={settingsPath('codex-plugin')} className="mx-4 self-start text-sm underline underline-offset-4">
+            {labels.codexPlugin}
+          </Link>
+        ) : null}
         {state.kind === 'ready' ? (
           <Panel section={state.section} snapshot={snapshot} devices={devices} localService={localService} />
         ) : null}

@@ -5,8 +5,8 @@ import { Input } from '@dfs/ui/components/ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { cn } from '@dfs/ui/lib/utils'
-import { ExternalLinkIcon, XIcon } from 'lucide-react'
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
+import { ChevronDownIcon, ExternalLinkIcon, XIcon } from 'lucide-react'
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react'
 import { OpenAIIcon } from '@/components/chat/provider-icons'
 import { api } from '@/lib/api'
 import { focusSoon } from '@/lib/refocus'
@@ -19,6 +19,7 @@ import type {
 } from '../../../../shared/api'
 import { CODEX_USAGE_URL } from '../../../../shared/codex-auth'
 import { codexAccountCopy } from '../../copy/components/settings/codex-account'
+import { providerStatusCopy } from '../../copy/components/settings/provider-status'
 import { useCopy } from '../../lib/language'
 import { useActionError } from './agent-controls'
 import { DraftInput } from './draft-input'
@@ -124,11 +125,13 @@ type Landing = RefObject<string | null>
 
 function AccountRow({
   account,
+  method,
   neighbor,
   action,
   landing,
 }: {
   account: CodexAccountInfo
+  method: CodexAuthMethod | null
   neighbor: string | null
   action: ReturnType<typeof useAction>
   landing: Landing
@@ -140,7 +143,7 @@ function AccountRow({
     ? copy.signedOut
     : !account.planUsage
       ? copy.noPlan
-      : account.active
+      : account.active && method !== 'apiKey'
         ? copy.inUse
         : copy.signedInIdle
   const key = account.clientId
@@ -170,7 +173,11 @@ function AccountRow({
           {account.plan ? <Badge variant="outline">{account.plan}</Badge> : null}
         </span>
       }
-      status={<span className={cn(account.active && account.signedIn && 'text-foreground')}>{state}</span>}
+      status={
+        <span className={cn(account.active && method !== 'apiKey' && account.signedIn && 'text-foreground')}>
+          {state}
+        </span>
+      }
       control={
         <span className="flex flex-wrap items-center justify-end gap-1.5">
           {account.signedIn && account.active ? (
@@ -367,16 +374,50 @@ function PasteRow() {
   )
 }
 
-function LocalSignInRow({ selected }: { selected: boolean }) {
+function LocalSignInRow({ local, enabled }: { local: NonNullable<ProviderStatus['codexLocal']>; enabled: boolean }) {
+  const { selected, status } = local
+  const state = useCopy(providerStatusCopy)
   const copy = useCopy(codexAccountCopy)
   const action = useAction()
+  function localState() {
+    if (!enabled) return state.disabled
+    if (!status) return copy.checkLocal
+    if (!status.installed) return state.notInstalled
+    if (status.preparing) return state.preparing
+    if (status.problem) return state.needsAction
+    if (status.loggedIn === null) return copy.checkLocal
+    if (!status.loggedIn) return state.signedOut
+    return status.account?.plan ? state.signedInPlan(status.account.plan) : state.signedIn
+  }
   return (
     <SettingsRow
-      title={copy.localProjects}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          {copy.localProjects}
+          {selected ? (
+            <Badge
+              variant="outline"
+              className="h-auto max-w-full whitespace-normal wrap-anywhere sm:h-auto"
+              aria-live="polite"
+            >
+              {localState()}
+            </Badge>
+          ) : null}
+        </span>
+      }
       description={copy.scope}
       status={
         <>
-          <p className="text-foreground/85">{copy.localHint}</p>
+          {selected ? (
+            <>
+              {!enabled ? (
+                <Message tone="muted">{copy.enable}</Message>
+              ) : !status?.preparing && (status?.problem || !status?.loggedIn) ? (
+                <Message tone="warning">{status?.problem ? copy.seeStatus : copy.retry}</Message>
+              ) : null}
+              <p>{copy.localHint}</p>
+            </>
+          ) : null}
           {action.error ? (
             <Message tone="error">
               <ErrorText text={action.error} />
@@ -409,7 +450,9 @@ function LocalSignInRow({ selected }: { selected: boolean }) {
   )
 }
 
-function ConsoleSignInRows({ auth }: { auth: CodexAuthState }) {
+function ConsoleSignInRows({ auth, localSelected }: { auth: CodexAuthState; localSelected?: boolean }) {
+  const id = useId()
+  const [managing, setManaging] = useState(false)
   const copy = useCopy(codexAccountCopy)
   const action = useAction()
   const pending = auth.pending
@@ -426,85 +469,140 @@ function ConsoleSignInRows({ auth }: { auth: CodexAuthState }) {
     void action.run(key, task)
   }
   const remote = !onHostBrowser(window.location.hostname)
+  const active = auth.accounts.find((account) => account.active)
   const hasPlanAccount = auth.accounts.some((account) => account.signedIn && account.planUsage)
+  function summary() {
+    if (auth.method === 'apiKey') return auth.apiKey ? copy.savedKey : copy.unconfigured
+    if (active?.signedIn) return active.planUsage ? copy.chatgptPlan : copy.noPlan
+    return auth.method === 'chatgpt' ? copy.needsLogin : copy.unconfigured
+  }
+  const required =
+    !localSelected ||
+    pending ||
+    auth.error ||
+    (auth.notice && auth.method === 'chatgpt') ||
+    action.error ||
+    action.warning ||
+    action.busy
+  const expanded = !!required || managing
   return (
     <>
       <SettingsRow
-        data-codex-sign-in
-        title={copy.usePlan}
+        className={cn(!expanded && 'border-b-0')}
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            {copy.consoleSignIn}
+            <Badge
+              variant="outline"
+              className="h-auto max-w-full whitespace-normal wrap-anywhere sm:h-auto"
+              aria-live="polite"
+            >
+              {summary()}
+            </Badge>
+          </span>
+        }
         description={
           <>
-            {copy.planDesc}
-            {' · '}
-            <ManageUsage />
-            {auth.accounts.length ? copy.planDescSuffix : null}
-          </>
-        }
-        status={
-          <>
-            {pending ? (
-              <Message tone="muted">
-                {remote ? copy.authRemote : copy.authOpened}{' '}
-                <a
-                  href={pending.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="text-foreground underline underline-offset-4"
-                >
-                  {copy.reopen}
-                </a>
-              </Message>
-            ) : null}
-            {auth.error ? (
-              <Message tone="error">
-                <ErrorText text={auth.error} />
-              </Message>
-            ) : null}
-            {auth.notice && auth.method === 'chatgpt' ? (
-              <Message tone="warning">
-                <ErrorText text={auth.notice} />
-              </Message>
-            ) : null}
+            {localSelected !== undefined ? <>{localSelected ? copy.remoteScope : copy.allScope} · </> : null}
+            {copy.noImages}
           </>
         }
         control={
-          pending ? (
-            <SoftButton
-              size="sm"
+          localSelected && !required ? (
+            <Button
               variant="outline"
-              inactive={action.busy === 'cancel'}
-              onClick={() => signInAction('cancel', () => act(`${LOGIN_PATH}/cancel`))}
+              size="sm"
+              aria-expanded={expanded}
+              aria-controls={id}
+              onClick={() => setManaging(!managing)}
             >
-              <Spinner aria-hidden="true" />
-              {copy.cancelSignIn}
-            </SoftButton>
-          ) : (
-            <ContinueWithChatGPT busy={action.busy === 'login'} onClick={() => signInAction('login', () => signIn())} />
-          )
+              {expanded ? copy.collapse : copy.manage}
+              <ChevronDownIcon className={cn(expanded && 'rotate-180')} />
+            </Button>
+          ) : null
         }
       />
-      {pending && remote ? <PasteRow /> : null}
-      {auth.accounts.map((account, index) => (
-        <AccountRow
-          key={account.clientId}
-          account={account}
-          neighbor={(auth.accounts[index + 1] ?? auth.accounts[index - 1])?.clientId ?? null}
-          action={action}
-          landing={landing}
+      <div id={id} hidden={!expanded} className="divide-y divide-border/70">
+        <SettingsRow
+          data-codex-sign-in
+          title="ChatGPT"
+          description={
+            <>
+              {copy.planDesc}
+              {' · '}
+              <ManageUsage />
+            </>
+          }
+          status={
+            <>
+              {pending ? (
+                <Message tone="muted">
+                  {remote ? copy.authRemote : copy.authOpened}{' '}
+                  <a
+                    href={pending.url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="text-foreground underline underline-offset-4"
+                  >
+                    {copy.reopen}
+                  </a>
+                </Message>
+              ) : null}
+              {auth.error ? (
+                <Message tone="error">
+                  <ErrorText text={auth.error} />
+                </Message>
+              ) : null}
+              {auth.notice && auth.method === 'chatgpt' ? (
+                <Message tone="warning">
+                  <ErrorText text={auth.notice} />
+                </Message>
+              ) : null}
+            </>
+          }
+          control={
+            pending ? (
+              <SoftButton
+                size="sm"
+                variant="outline"
+                inactive={action.busy === 'cancel'}
+                onClick={() => signInAction('cancel', () => act(`${LOGIN_PATH}/cancel`))}
+              >
+                <Spinner aria-hidden="true" />
+                {copy.cancelSignIn}
+              </SoftButton>
+            ) : (
+              <ContinueWithChatGPT
+                busy={action.busy === 'login'}
+                onClick={() => signInAction('login', () => signIn())}
+              />
+            )
+          }
         />
-      ))}
-      <ApiKeyRow saved={auth.apiKey} action={action} landing={landing} />
-      {auth.apiKey && hasPlanAccount ? <MethodRow method={auth.method} action={action} /> : null}
-      {action.error || action.warning ? (
-        <div className="px-4 pb-3">
-          {action.error ? (
-            <Message tone="error">
-              <ErrorText text={action.error} />
-            </Message>
-          ) : null}
-          {action.warning ? <Message tone="warning">{action.warning}</Message> : null}
-        </div>
-      ) : null}
+        {pending && remote ? <PasteRow /> : null}
+        {auth.accounts.map((account, index) => (
+          <AccountRow
+            key={account.clientId}
+            account={account}
+            method={auth.method}
+            neighbor={(auth.accounts[index + 1] ?? auth.accounts[index - 1])?.clientId ?? null}
+            action={action}
+            landing={landing}
+          />
+        ))}
+        <ApiKeyRow saved={auth.apiKey} action={action} landing={landing} />
+        {auth.apiKey && hasPlanAccount ? <MethodRow method={auth.method} action={action} /> : null}
+        {action.error || action.warning ? (
+          <div className="px-4 pb-3">
+            {action.error ? (
+              <Message tone="error">
+                <ErrorText text={action.error} />
+              </Message>
+            ) : null}
+            {action.warning ? <Message tone="warning">{action.warning}</Message> : null}
+          </div>
+        ) : null}
+      </div>
     </>
   )
 }
@@ -512,17 +610,19 @@ function ConsoleSignInRows({ auth }: { auth: CodexAuthState }) {
 export function CodexAccountSection({
   auth,
   local,
+  enabled,
 }: {
   auth: CodexAuthState | undefined
   local?: ProviderStatus['codexLocal']
+  enabled: boolean
 }) {
   const copy = useCopy(codexAccountCopy)
 
   if (!auth && !local) return null
   return (
     <SettingsSection title={copy.signIn} data-codex-auth>
-      {local ? <LocalSignInRow selected={local.selected} /> : null}
-      {auth ? <ConsoleSignInRows auth={auth} /> : null}
+      {local ? <LocalSignInRow local={local} enabled={enabled} /> : null}
+      {auth ? <ConsoleSignInRows auth={auth} localSelected={local?.selected} /> : null}
     </SettingsSection>
   )
 }

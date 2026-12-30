@@ -979,6 +979,23 @@ describe('逐台互连（0129）', () => {
     }
   })
 
+  it('对方不能证明身份时不发送连接码', async () => {
+    const original = globalThis.fetch
+    const methods: unknown[] = []
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (...args) => {
+      methods.push(args[1]?.method)
+      return args[1]?.method === 'HEAD' ? new Response(null, { status: 405 }) : original(...args)
+    })
+    try {
+      const { code } = host.service.grantee.invite()
+      await expect(editRig.service.grantor.connect(address, code)).rejects.toMatchObject({ code: 'bad-signature' })
+      expect(methods).toEqual(['HEAD'])
+      expect(host.service.grantee.peers()).toEqual([])
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
   it('识别与回复必须由同一身份签出', async () => {
     const previous = host.service
     const replacement = makeSide('主机', now)

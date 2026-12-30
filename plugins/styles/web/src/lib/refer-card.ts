@@ -2,6 +2,7 @@ import {
   type CardPreview,
   type CitationSource,
   COMPOSE_TITLE_LIMIT,
+  type ComposeRef,
   copyOf,
   lookSummary,
   pluginBase,
@@ -20,6 +21,7 @@ export interface ReferCard {
   text: string
   handoff: string
   source: CitationSource
+  refs: ComposeRef[]
   preview: CardPreview
 }
 
@@ -52,6 +54,7 @@ export function styleCard(style: Pick<StyleBrief, 'id' | 'name' | 'look' | 'vers
     ].join('\n'),
     handoff: refHandoffId('style', style.id),
     source: { window: STYLES_PLUGIN_ID, params: { style: style.id } },
+    refs: [{ kind: 'style', id: style.id }],
     preview: stylePreview(style),
   }
 }
@@ -69,6 +72,7 @@ export function effectCard(effect: Pick<EffectBrief, 'id' | 'name' | 'summary' |
     ].join('\n'),
     handoff: refHandoffId('effect', effect.id),
     source: { window: STYLES_PLUGIN_ID, params: { effect: effect.id } },
+    refs: [{ kind: 'effect', id: effect.id }],
     preview: effectPreview(effect),
   }
 }

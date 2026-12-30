@@ -28,11 +28,11 @@ const SCROLL_GRACE_MS = 300
 const MENU_POPUP = '[data-slot="context-menu-popup"],[data-slot="context-menu-sub-content"]'
 const FOCUSABLE = 'button:not([disabled]), a[href], [tabindex="0"]'
 
-function pointAnchor(x: number, y: number): MenuAnchor {
+export function pointAnchor(x: number, y: number): MenuAnchor {
   return { getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }) }
 }
 
-function elementAnchor(element: Element): MenuAnchor {
+export function elementAnchor(element: Element): MenuAnchor {
   return {
     getBoundingClientRect: () => {
       const rect = element.getBoundingClientRect()
@@ -41,7 +41,7 @@ function elementAnchor(element: Element): MenuAnchor {
   }
 }
 
-function swallowRelease() {
+export function swallowRelease() {
   const swallow = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()

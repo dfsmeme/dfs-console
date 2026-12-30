@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import {
@@ -10,10 +10,11 @@ import {
   type ProjectDeleteRequest,
   projectDeleteErrorReason,
 } from '@dfs/contracts'
-import { renderDeletion } from '@dfs/plugin-server/render-files'
+import { activeRender, renderDeletion } from '@dfs/plugin-server/render-files'
 import { writeAtomically } from './atomic-write.ts'
 import { projectDeleteCopy } from './copy/project-delete.ts'
 import { DATA_FILE } from './publishing/store.ts'
+import { isAlive } from './renders/process.ts'
 import { engineKey } from './repo.ts'
 
 export const ENGINE_DIRS_FILE = 'engine-dirs.json'
@@ -26,6 +27,7 @@ export interface EditorDeleteSource {
   dataDirFor: (key: string) => string
   cacheDirFor: (key: string) => string
   rendering: () => string | null
+  detached?: boolean
 }
 
 function readJson(file: string): unknown {
@@ -51,6 +53,16 @@ export function recordEngineDirs(dataDir: string, dirs: readonly string[]) {
     writeFileSync(`${file}.tmp`, JSON.stringify(merged))
     renameSync(`${file}.tmp`, file)
   } catch {}
+}
+
+export function detachedRender(repoDir: string, dataDir: string, projectId: string): string | null {
+  for (const dir of [dataDir, `${dataDir}-${projectId}`]) {
+    const active = activeRender(dir, repoDir, projectId)
+    if (!active || !Number.isInteger(active.pid) || Number(active.pid) <= 0) continue
+    if (existsSync(path.join(dir, 'renders', 'exit', active.id))) continue
+    if (isAlive(Number(active.pid), active.startTicks ?? null)) return active.name
+  }
+  return null
 }
 
 export function editorDataDirs(
@@ -138,7 +150,10 @@ export async function editorProjectDelete(
   const empty: ProjectDeleteReport = { blocked: null, deletes: [], keeps: [], failures: [] }
   if ((await source.projectId()) !== request.projectId) return { ...empty, blocked: OTHER_PROJECT() }
   const rendering = source.rendering()
-  const blocked = rendering ? clipProjectDeleteText(copyOf(projectDeleteCopy).rendering(rendering)) : null
+  const copy = copyOf(projectDeleteCopy)
+  const blocked = rendering
+    ? clipProjectDeleteText(source.detached ? copy.detached(rendering) : copy.rendering(rendering))
+    : null
   const plan = deletion(source, request.projectId)
   if (request.action === 'check') return { ...empty, blocked, deletes: await publishingLines(plan) }
   if (blocked) return { ...empty, blocked }

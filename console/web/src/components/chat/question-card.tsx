@@ -323,7 +323,7 @@ export function PendingQuestion({
       </AlertTitle>
       <AlertDescription
         data-approval-actions
-        className="chat-approval-actions mt-1 min-w-0 gap-1.5 text-xs wrap-anywhere [word-break:normal]"
+        className="mt-1 min-w-0 gap-1.5 text-xs wrap-anywhere [word-break:normal]"
       >
         {questions.length > 1 ? (
           <QuestionTabs questions={questions} drafts={drafts} current={current} onSelect={setCurrent} />

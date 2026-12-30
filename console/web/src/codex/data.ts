@@ -5,10 +5,10 @@ import {
   PANEL_TOOLS,
   type PanelChange,
   type PanelData,
+  type PanelDataView,
   type PanelImage,
   type PanelMedia,
   type PanelReply,
-  type PanelView,
   type PanelViews,
 } from '../../../shared/codex-panel'
 import { codexPageCopy } from '../copy/codex/page'
@@ -66,10 +66,7 @@ export class PanelClient {
     return this.call<PanelReply>(PANEL_TOOLS.change, { project, change })
   }
 
-  image(
-    args: { project: string; source: string; id?: string; at?: number; large?: boolean },
-    fresh = '',
-  ): Promise<string> {
+  image(args: { project: string; source: string; id?: string; at?: number }, fresh = ''): Promise<string> {
     const key = `${JSON.stringify(args)}${fresh}`
     const known = this.#images.get(key)
     if (known) return known
@@ -122,18 +119,23 @@ export function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-export interface Loaded<V extends PanelView> {
+export function base64Of(bytes: Uint8Array): string {
+  let text = ''
+  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
+  return btoa(text)
+}
+
+export interface Loaded<V extends PanelDataView> {
   data: PanelViews[V] | null
   error: string | null
   reload: () => Promise<void>
 }
 
-export function usePanel<V extends PanelView>(
+export function usePanel<V extends PanelDataView>(
   client: PanelClient,
   project: string,
   view: V,
   options: {
-    params?: Record<string, unknown>
     every: number
     onAway: (away: Away) => void
     onData?: (data: PanelViews[V]) => void
@@ -141,25 +143,26 @@ export function usePanel<V extends PanelView>(
   },
 ): Loaded<V> {
   const { every } = options
-  const key = JSON.stringify([project, view, options.params ?? {}])
+  const key = JSON.stringify([project, view])
   const [held, setHeld] = useState<{ key: string; stamp: string; data: PanelViews[V] } | null>(null)
   const [error, setError] = useState<{ key: string; text: string } | null>(null)
   const latest = useRef({ key, held, options })
+  const missed = useRef('')
   latest.current = { ...latest.current, key, options }
 
   const reload = useCallback(async () => {
-    const [ofProject, ofView, params] = JSON.parse(key) as [string, string, Record<string, unknown>]
+    const [ofProject, ofView] = JSON.parse(key) as [string, string]
     const { held: known } = latest.current
     const stamp = known?.key === key ? known.stamp : null
     try {
       const reply = await client.call<PanelData<V> & { thread: string | null }>(PANEL_TOOLS.view, {
-        ...params,
         project: ofProject,
         view: ofView,
         stamp,
       })
       if (latest.current.key !== key) return
       latest.current.options.onThread?.(reply.thread)
+      missed.current = ''
       setError(null)
       if (!reply.data) return
       const next = { key, stamp: reply.stamp, data: reply.data }
@@ -169,7 +172,8 @@ export function usePanel<V extends PanelView>(
     } catch (problem) {
       if (latest.current.key !== key) return
       if (problem instanceof WorkbenchAway) latest.current.options.onAway(problem.workbench)
-      else setError({ key, text: reasonOf(problem) })
+      else if (known?.key !== key || missed.current === key) setError({ key, text: reasonOf(problem) })
+      missed.current = key
     }
   }, [client, key])
 

@@ -1,15 +1,55 @@
 import { describe, expect, it } from 'vitest'
 
-const sources = import.meta.glob<string>('../**/*.tsx', { query: '?raw', import: 'default', eager: true })
+const tsx = {
+  'packages/ui': import.meta.glob<string>('../**/*.tsx', { query: '?raw', import: 'default', eager: true }),
+  console: import.meta.glob<string>('../../../../console/web/src/**/*.tsx', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+  assets: import.meta.glob<string>('../../../../plugins/assets/web/src/**/*.tsx', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+  styles: import.meta.glob<string>('../../../../plugins/styles/web/src/**/*.tsx', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+}
+const all = {
+  editor: import.meta.glob<string>(
+    ['../../../../plugins/editor/web/src/**/*.{ts,tsx,css}', '!../../../../plugins/editor/web/src/**/*.test.ts'],
+    { query: '?raw', import: 'default', eager: true },
+  ),
+  storyboard: import.meta.glob<string>(
+    [
+      '../../../../plugins/storyboard/web/src/**/*.{ts,tsx,css}',
+      '!../../../../plugins/storyboard/web/src/**/*.test.ts',
+    ],
+    { query: '?raw', import: 'default', eager: true },
+  ),
+}
 const css = import.meta.glob<string>('../theme.css', { query: '?raw', import: 'default', eager: true })['../theme.css']
 
-const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+const withoutLineComments = (source: string) => source.replace(/\/\/.*$/gm, '')
+const withoutComments = (source: string) => withoutLineComments(source.replace(/\/\*[\s\S]*?\*\//g, ''))
 
 describe('说明文字按顺序折行', () => {
-  it('coss 组件和包里的界面件都不带 text-balance、text-pretty', () => {
-    expect(Object.keys(sources).some((path) => path.includes('/components/ui/'))).toBe(true)
+  it.each(Object.entries(tsx))('%s 的界面里不带 text-balance、text-pretty', (_, sources) => {
+    expect(Object.keys(sources).length).toBeGreaterThan(5)
     for (const [path, source] of Object.entries(sources)) {
-      expect(withoutComments(source), path).not.toMatch(/\btext-(balance|pretty)\b/)
+      expect(withoutLineComments(source), path).not.toMatch(/\btext-(balance|pretty)\b/)
+    }
+  })
+
+  it.each(Object.entries(all))('%s 的代码和样式里不用平衡折行', (_, sources) => {
+    expect(Object.keys(sources).length).toBeGreaterThan(20)
+    for (const [path, source] of Object.entries(sources)) {
+      expect(withoutComments(source), path).not.toMatch(
+        /\btext-(balance|pretty)\b|text-wrap(-style)?:\s*(balance|pretty)/,
+      )
     }
   })
 

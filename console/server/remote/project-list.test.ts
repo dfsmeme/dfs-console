@@ -195,14 +195,14 @@ describe('整份项目授权清单', () => {
     expect(store.closedThread('q')).toBe(false)
   })
 
-  it('旧版无序号时也按整份代次核对，合法缺项仍然封存', () => {
+  it('首份清单没有序号时不采用，缺项不封存，等到有效序号才恢复', () => {
     const sync = new ProjectListSync()
-    const update = (...projects: GrantedProjectMessage[]) => sync.update(undefined, projects, () => save(...projects))
-    expect(update(p, q)).toBe('accepted')
-    expect(update(project('p', 1))).toBe('uncertain')
+    const accept = vi.fn(() => save(p))
+    expect(sync.update(undefined, [p], accept)).toBe('uncertain')
+    expect(accept).not.toHaveBeenCalled()
+    expect(sync.ready).toBe(false)
     expect(store.closedThread('q')).toBe(false)
-    expect(update(p)).toBe('accepted')
-    expect(store.closedThread('q')).toBe(true)
+    expect(sync.update(1, [p, q], () => save(p, q))).toBe('accepted')
     expect(sync.ready).toBe(true)
   })
 

@@ -9,7 +9,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
-import { PANEL_VIEWS } from '../../shared/codex-panel.ts'
+import { PANEL_VIEWS, PROJECT_VIEWS } from '../../shared/codex-panel.ts'
 import { codexToolsText } from '../agent-text/codex-plugin/tools.ts'
 import { type ControlReply, type ControlTarget, callControl } from '../control-socket.ts'
 import { codexPanelCopy } from '../copy/codex-panel.ts'
@@ -18,6 +18,7 @@ import { sha256 } from '../hash.ts'
 import { askLink } from './ask.ts'
 import type { Asleep, StoppedReason } from './background.ts'
 import { WORKBENCH_ACTION, WORKBENCH_LINK_ACTION, WorkbenchPath, type WorkbenchState } from './control.ts'
+import { hostDir } from './host-dir.ts'
 import {
   CONNECT_TOOL,
   LINK_TOOL,
@@ -172,8 +173,24 @@ function result(text: string, structuredContent: Record<string, unknown>) {
   return { content: [{ type: 'text' as const, text }], structuredContent }
 }
 
-export function workbenchServer(link: WorkbenchLink, version: string, backend: CodexBackend) {
+async function openProject(project: string, { caller, backend }: ToolContext) {
+  if (!caller.thread || !caller.call) return null
+  const { bound } = await backend.projects(caller)
+  if (bound.project === project) return null
+  if (bound.origin !== null) return project
+  await backend.bind(caller, project, { origin: 'opened' })
+  return null
+}
+
+export function workbenchServer(
+  link: WorkbenchLink,
+  version: string,
+  backend: CodexBackend,
+  place: { cwd: string; host: Promise<string | null> } | null = null,
+) {
   let listed: string | null = null
+  const threads = new Set<string>()
+  const talked = new Set<string>()
   const read = async (from = link.read) => {
     const workbench = await from()
     if (workbench.state === 'ready') setAmbientLanguage(workbench.language)
@@ -208,8 +225,16 @@ export function workbenchServer(link: WorkbenchLink, version: string, backend: C
       instructions: copyOf(codexToolsText).instructions,
     },
   )
-  const context = (meta: unknown, signal: AbortSignal): ToolContext => ({
-    caller: callerOf(meta),
+  const callerIn = async (meta: unknown) => {
+    const { thread, call } = callerOf(meta, { cwd: null, own: false })
+    if (thread) threads.add(thread)
+    if (thread && call) talked.add(thread)
+    const host = (await place?.host) ?? null
+    const cwd = place && host !== null && place.cwd !== host && threads.size === 1 ? place.cwd : null
+    return callerOf(meta, { cwd, own: thread !== null && (cwd !== null || talked.has(thread)) })
+  }
+  const context = async (meta: unknown, signal: AbortSignal): Promise<ToolContext> => ({
+    caller: await callerIn(meta),
     backend,
     signal,
     workbench: ensure,
@@ -249,7 +274,7 @@ export function workbenchServer(link: WorkbenchLink, version: string, backend: C
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
     const args = params.arguments ?? {}
     try {
-      const called = context(params._meta, signal)
+      const called = await context(params._meta, signal)
       if (called.caller.call && toolList(null).some((tool) => tool.name === params.name && appOnly(tool)))
         throw new Error(copyOf(codexToolsText).unknownTool(params.name))
       for (const module of MODULES) {
@@ -259,13 +284,17 @@ export function workbenchServer(link: WorkbenchLink, version: string, backend: C
       if (params.name === OPEN_TOOL) {
         const workbench = await ensure()
         const project = typeof args.project === 'string' ? args.project : null
+        const view = PANEL_VIEWS.find((known) => known === args.view)
         if (project && workbench.state === 'ready' && !workbench.projects.some(({ id }) => id === project))
           throw new Error(copyOf(codexPluginCopy).unknownProject(project))
-        return result(describe(workbench), {
+        const wanted = project && workbench.state === 'ready' ? await openProject(project, called) : null
+        const shown = wanted ? null : project
+        return result([describe(workbench), wanted && copyOf(codexPluginCopy).askedSwitch].filter(Boolean).join('\n'), {
           state: workbench.state,
-          path: project ? `/p/${encodeURIComponent(project)}` : '/',
-          ...(project ? { project } : {}),
-          ...(PANEL_VIEWS.some((view) => view === args.view) ? { view: args.view } : {}),
+          path: shown ? `/p/${encodeURIComponent(shown)}` : view && !PROJECT_VIEWS.includes(view) ? `/g/${view}` : '/',
+          ...(shown ? { project: shown } : {}),
+          ...(wanted ? { wanted: { project: wanted, at: Date.now() } } : {}),
+          ...(view ? { view } : {}),
           projects: workbench.state === 'ready' ? workbench.projects : [],
         })
       }
@@ -294,7 +323,7 @@ export function workbenchServer(link: WorkbenchLink, version: string, backend: C
 }
 
 export async function serveWorkbench(link: WorkbenchLink, version: string, backend: CodexBackend) {
-  const server = workbenchServer(link, version, backend)
+  const server = workbenchServer(link, version, backend, { cwd: process.cwd(), host: hostDir() })
   const closed = new Promise<void>((resolve) => {
     server.onclose = resolve
     process.stdin.once('end', resolve)

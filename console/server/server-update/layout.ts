@@ -11,7 +11,6 @@ export const PACKAGE_KEYS_FILE = 'server-keys.json'
 export const LOCK_FILE = 'update.lock'
 export const LOG_FILE = 'update.log'
 export const CHECK_FILE = 'update-check.json'
-export const TRIAL_CHECK_FILE = 'trial-check.json'
 export const DOWNLOADS_DIR = 'updates'
 
 export function defaultChannel(home = homedir()) {
@@ -34,7 +33,6 @@ export interface ServerLayout {
   lockFile: string
   logFile: string
   checkFile: string
-  trialCheckFile: string
   downloads: string
 }
 
@@ -75,7 +73,6 @@ export function layoutOf(prefix: string, packageRoot: string): ServerLayout | nu
     lockFile: join(stateDir, LOCK_FILE),
     logFile: join(stateDir, LOG_FILE),
     checkFile: join(stateDir, CHECK_FILE),
-    trialCheckFile: join(stateDir, TRIAL_CHECK_FILE),
     downloads: join(stateDir, DOWNLOADS_DIR),
   }
 }

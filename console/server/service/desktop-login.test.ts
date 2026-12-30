@@ -60,10 +60,11 @@ describe('桌面包登录自启', () => {
       await entry.set(true)
       expect(await entry.enabled()).toBe(true)
       const text = readFileSync(file, 'utf8')
-      expect(text).toContain('--dfs-login')
       expect(text).toContain('--port=34567')
-      if (platform === 'linux') expect(text).toContain('资料 & 100%%"')
-      else {
+      if (platform === 'linux') {
+        expect(text).toContain('--dfs-login')
+        expect(text).toContain('资料 & 100%%"')
+      } else {
         expect(text).toContain('资料 &amp; 100%')
         expect(text).toContain('<key>KeepAlive</key><false/>')
       }
@@ -80,6 +81,53 @@ describe('桌面包登录自启', () => {
       await expect(entry.set(false)).rejects.toThrow(LoginItemError)
       await expect(entry.set(true)).rejects.toThrow(LoginItemError)
       expect(readFileSync(file, 'utf8')).toBe('foreign')
+    } finally {
+      tmp.remove()
+    }
+  })
+  it('Mac 登录项走后台命令，不直接运行会占程序坞的主程序，旧登录项换写法时保留端口', async () => {
+    const tmp = tempDir()
+    try {
+      const data = join(tmp.dir, 'data')
+      const exe = '/Applications/dfs-console.app/Contents/MacOS/dfs-console'
+      const entry = desktopLoginItem(data, 9010, {}, 'darwin', tmp.dir, exe)
+      const file = join(tmp.dir, 'Library/LaunchAgents/com.dfs.console.desktop.plist')
+      await entry.upgrade()
+      expect(existsSync(file)).toBe(false)
+      await entry.set(true)
+      const text = readFileSync(file, 'utf8')
+      const command = '/Applications/dfs-console.app/Contents/Resources/bin/dfs-console'
+      expect(text).toContain(`<array>\n<string>${command}</string>\n<string>start</string>\n<string>--data=`)
+      expect(text).toContain('<key>DFS_CONSOLE_LOGIN</key><string>1</string>')
+      expect(text).not.toContain(exe)
+
+      const old = (program: string) =>
+        [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<plist version="1.0"><dict>',
+          '<key>Label</key><string>com.dfs.console.desktop</string>',
+          '<key>ProgramArguments</key><array>',
+          `<string>${program}</string>`,
+          '<string>--dfs-login</string>',
+          `<string>--data=${data}</string>`,
+          '<string>--port=9012</string>',
+          '</array>',
+          '<key>RunAtLoad</key><true/>',
+          '<key>KeepAlive</key><false/>',
+          '</dict></plist>',
+          '',
+        ].join('\n')
+      writeFileSync(file, old(exe))
+      expect(await entry.enabled()).toBe(true)
+      await entry.upgrade()
+      expect(readFileSync(file, 'utf8')).toBe(text.replace('--port=9010', '--port=9012'))
+      const other = old('/Users/me/Applications/dfs-console.app/Contents/MacOS/dfs-console')
+      writeFileSync(file, other)
+      await entry.upgrade()
+      expect(readFileSync(file, 'utf8')).toBe(other)
+      writeFileSync(file, old(exe))
+      await entry.set(false)
+      expect(existsSync(file)).toBe(false)
     } finally {
       tmp.remove()
     }

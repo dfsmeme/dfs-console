@@ -10,7 +10,7 @@ import { cn } from '@dfs/ui/lib/utils'
 import { ChevronDown, ChevronUp, Unplug } from 'lucide-react'
 import { memo, type ReactNode, type KeyboardEvent as RowKeyEvent, useMemo, useRef } from 'react'
 import { KeptTail } from '@/components/kept-tail'
-import { KindDot } from '@/components/kind-badge'
+import { CompactKind, KindDot } from '@/components/kind-badge'
 import { formatBytes, formatDate, formatDay, formatDuration, formatResolution } from '@/lib/format'
 import type { AssetItem } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
@@ -25,10 +25,10 @@ import { ProjectMark } from './project-bar'
 import { columnCount, type TableColumns, tableColumns } from './table-columns'
 import { useListFocus } from './use-list-focus'
 
-const CELL = 'py-2 leading-5'
+const CELL = 'px-1.5 py-2 leading-5'
 const ROW_HEIGHT = 49
 const SECTION_HEIGHT = 37
-const HEADER_HEIGHT = 49
+const HEADER_HEIGHT = 41
 
 function SortHead({
   sort,
@@ -49,7 +49,7 @@ function SortHead({
   const Arrow = order.order === 'asc' ? ChevronUp : ChevronDown
   return (
     <TableHead
-      className={className}
+      className={cn('px-1.5', className)}
       aria-sort={active ? (order.order === 'asc' ? 'ascending' : 'descending') : undefined}
       data-sort-head={sort}
     >
@@ -114,20 +114,21 @@ const AssetRow = memo(function AssetRow({
     <TableRow
       tabIndex={0}
       aria-selected={picking ? picked : selected}
+      data-focused={(!picking && selected) || renaming || undefined}
       data-asset={asset.id}
       {...{ [ASSET_MENU_ATTR]: asset.id }}
       {...drag}
       data-renaming={renaming || undefined}
       onClick={renaming ? undefined : (event) => onActivate(asset, event)}
       onKeyDown={onKeyDown}
-      style={{ height: ROW_HEIGHT }}
+      style={{ height: ROW_HEIGHT, scrollMarginTop: HEADER_HEIGHT }}
       className={cn(
-        'cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 aria-selected:bg-primary/8 aria-selected:hover:bg-primary/8 data-renaming:cursor-default',
+        'cursor-pointer outline-2 outline-transparent -outline-offset-2 focus-visible:outline-primary/60 data-focused:outline-primary/60 aria-selected:bg-primary/8 aria-selected:hover:bg-primary/8 data-renaming:cursor-default',
         picking && 'select-none',
       )}
     >
       <TableCell className="py-2 ps-4 pe-0">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {picking ? <PickMark picked={picked} className="shrink-0" /> : null}
           <div className="h-8 w-14 shrink-0 overflow-hidden rounded-md border bg-muted">
             <AssetVisual asset={asset} small className={unavailable ? 'opacity-50' : undefined} />
@@ -161,9 +162,7 @@ const AssetRow = memo(function AssetRow({
           title={copyOf(ASSET_KIND_LABELS)[asset.kind]}
         >
           <KindDot kind={asset.kind} className="size-2" />
-          <span className={cn('truncate', !columns.kindLabel && 'sr-only')}>
-            {copyOf(ASSET_KIND_LABELS)[asset.kind]}
-          </span>
+          <CompactKind kind={asset.kind} className={cn(!columns.kindLabel && 'sr-only')} />
         </span>
       </TableCell>
       {columns.duration ? (
@@ -240,6 +239,7 @@ export function AssetTable({
     },
     reveal,
     (event) => onKeyDown(event),
+    HEADER_HEIGHT,
   )
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -268,24 +268,32 @@ export function AssetTable({
       </tr>
     ) : null
   return (
-    <div ref={box} tabIndex={-1} className="pt-2 pb-4 outline-none" data-asset-table>
-      <Table role="grid" aria-label={copy.assets} aria-multiselectable={picking} className="table-fixed">
-        <TableHeader>
+    <div ref={box} tabIndex={-1} className="pb-4 outline-none" data-asset-table>
+      <Table
+        render={<div className="overflow-x-visible!" />}
+        role="grid"
+        aria-label={copy.assets}
+        aria-multiselectable={picking}
+        className="table-fixed"
+      >
+        <TableHeader className="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--border)]">
           <TableRow className="hover:bg-transparent">
-            <TableHead className={cn('ps-4 pe-0', picking ? 'w-26' : 'w-18')}>
+            <TableHead className={cn('ps-4 pe-0', picking ? 'w-25' : 'w-18')}>
               <span className="sr-only">{copy.thumbnail}</span>
             </TableHead>
             <SortHead sort="name" label={copy.name} order={order} onSort={onSort} />
-            <TableHead className={columns.kindLabel ? 'w-20' : 'w-8'}>
+            <TableHead className={cn('px-1.5', columns.kindLabel ? 'w-22' : 'w-6')}>
               <span className={cn(!columns.kindLabel && 'sr-only')}>{copy.kind}</span>
             </TableHead>
-            {columns.duration ? <TableHead className="w-18 text-right">{copy.duration}</TableHead> : null}
-            {columns.resolution ? <TableHead className="w-28">{copy.resolution}</TableHead> : null}
+            {columns.duration ? <TableHead className="w-19 px-1.5 text-right">{copy.duration}</TableHead> : null}
+            {columns.resolution ? <TableHead className="w-26 px-1.5">{copy.resolution}</TableHead> : null}
             <SortHead sort="size" label={copy.size} order={order} onSort={onSort} end className="w-20" />
             {columns.added ? (
               <SortHead sort="added" label={copy.addedAt} order={order} onSort={onSort} className="w-24" />
             ) : null}
-            {columns.project ? <TableHead className="w-52">{copy.from}</TableHead> : null}
+            {columns.project ? (
+              <TableHead className={cn('px-1.5', width < 960 ? 'w-38' : 'w-52')}>{copy.from}</TableHead>
+            ) : null}
             <TableHead className="w-1.5 p-0" />
           </TableRow>
         </TableHeader>

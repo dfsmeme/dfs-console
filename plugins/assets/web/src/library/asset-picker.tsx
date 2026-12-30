@@ -1,4 +1,4 @@
-import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetPickMedia, copyOf } from '@dfs/contracts'
+import { ASSET_KINDS, type AssetPickMedia, copyOf } from '@dfs/contracts'
 import { AreaLoading } from '@dfs/ui/components/area-loading'
 import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
 import { Badge } from '@dfs/ui/components/ui/badge'
@@ -10,9 +10,10 @@ import { useCopy, useLanguage } from '@dfs/ui/lib/language'
 import type { PickedFile } from '@dfs/ui/lib/pick-files'
 import { useViewSpan, visibleRows } from '@dfs/ui/lib/row-window'
 import { useWidth } from '@dfs/ui/lib/use-width'
-import { HardDriveUpload, TriangleAlert, Upload } from 'lucide-react'
+import { HardDriveUpload, TriangleAlert, Unplug, Upload } from 'lucide-react'
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { KindDot } from '@/components/kind-badge'
+import { KeptTail } from '@/components/kept-tail'
+import { CompactKind, KindDot } from '@/components/kind-badge'
 import { fetchAsset, useStorageMoving } from '@/lib/api'
 import { formatDuration } from '@/lib/format'
 import { listenPickSession, PickSessions, pickable, pickedOf, sendPickCancel, sendPicked } from '@/lib/pick-session'
@@ -20,11 +21,13 @@ import { uploadClient } from '@/lib/upload-client'
 import { readViewState, type ViewState } from '@/lib/view-state'
 import type { AssetItem, UploadSession } from '../../../shared/api'
 import { DEFAULT_ORDER } from '../../../shared/asset-sort'
+import { addCopy } from '../copy/library/add'
 import { assetPickerCopy } from '../copy/library/asset-picker'
 import { AREA_EMPTY, AREA_EMPTY_TITLE, AreaCenter, AreaFailure, StaleListAlert } from './area-states'
-import { AssetVisual } from './asset-card'
+import { AssetVisual, isUnavailable } from './asset-card'
 import { PICK_GAP, PICK_PADDING, pickGrid } from './card-grid'
 import { KindFilter, ProjectScope, SearchBox } from './filters'
+import { splitTail } from './kept-tail'
 import { listEmpty } from './list-count'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
 import { useAssetList } from './use-assets'
@@ -40,6 +43,7 @@ function useSessionOpen() {
 
 const PickTile = memo(function PickTile({ asset, onPick }: { asset: AssetItem; onPick: (asset: AssetItem) => void }) {
   useLanguage()
+  const unavailable = isUnavailable(asset)
   const timed = asset.media === 'video' || asset.media === 'audio'
   return (
     <li className="min-w-0">
@@ -51,21 +55,30 @@ const PickTile = memo(function PickTile({ asset, onPick }: { asset: AssetItem; o
         data-pick-asset={asset.id}
       >
         <span className="relative block aspect-video w-full overflow-hidden rounded-md border bg-muted">
-          <AssetVisual asset={asset} small />
+          <AssetVisual asset={asset} small className={unavailable ? 'opacity-50' : undefined} />
+          {unavailable ? (
+            <Badge
+              size="sm"
+              className="absolute top-1 right-1 border-transparent bg-black/72 text-white"
+              title={copyOf(addCopy).missing}
+            >
+              <Unplug aria-label={copyOf(addCopy).missing} />
+            </Badge>
+          ) : null}
           {timed && asset.duration ? (
             <Badge
               size="sm"
-              className="absolute right-1 bottom-1 border-transparent bg-black/72 text-white tabular-nums"
+              className="absolute right-1 bottom-1 border-transparent bg-black/72 text-white tabular-nums sm:text-xs"
             >
               {formatDuration(asset.duration)}
             </Badge>
           ) : null}
         </span>
-        <span className="flex min-w-0 flex-col gap-0.5 px-0.5">
-          <span className="line-clamp-2 text-sm leading-5 wrap-anywhere">{asset.name}</span>
+        <span className="flex w-full min-w-0 flex-col gap-0.5 px-0.5">
+          <KeptTail parts={splitTail(asset.name)} title={asset.name} twoLines className="text-sm leading-5" />
           <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
             <KindDot kind={asset.kind} className="size-2" />
-            {copyOf(ASSET_KIND_LABELS)[asset.kind]}
+            <CompactKind kind={asset.kind} />
           </span>
         </span>
       </button>

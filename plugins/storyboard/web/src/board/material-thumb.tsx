@@ -135,7 +135,7 @@ export function MaterialStrip({
       </button>
     ) : null
   return (
-    <div className="w-full" data-testid="row-materials-strip">
+    <div className="material-strip w-full" data-testid="row-materials-strip">
       <div
         className={cn(
           'panel-media grid grid-cols-1 grid-rows-1 gap-[3px] overflow-hidden rounded-lg',
@@ -164,7 +164,7 @@ export function MaterialStrip({
           ),
         )}
       </div>
-      <div className="mt-0.5 flex items-center justify-between text-muted-foreground text-xs">
+      <div className="material-actions mt-0.5 flex items-center justify-between text-muted-foreground text-xs">
         <button
           type="button"
           className={cn(TILE, 'flex h-5 items-center gap-0.5 hover:text-foreground')}

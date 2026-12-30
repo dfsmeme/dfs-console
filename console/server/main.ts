@@ -55,7 +55,6 @@ import { serverUpdateCopy } from './copy/server-update.ts'
 import { titlesCopy } from './copy/titles.ts'
 import { DataLockError, takeDataLock } from './data-dir-lock.ts'
 import { DesktopChannel, takeDesktopFlag, WindowPort } from './desktop.ts'
-import { developmentHost } from './dev-instance.ts'
 import { developmentVersion } from './dev-version.ts'
 import { EmbedCodes } from './embed.ts'
 import { EventSockets } from './event-sockets.ts'
@@ -116,6 +115,7 @@ import { RemoteStore } from './remote/store.ts'
 import { RemoteThreads } from './remote/threads.ts'
 import { RemoteWrites } from './remote/writes.ts'
 import { SecretStore } from './secrets.ts'
+import { localPorts } from './serve-ports.ts'
 import { AutoUpdate } from './server-update/auto-update.ts'
 import { healthReport } from './server-update/health.ts'
 import { MaintenanceLock } from './server-update/maintenance.ts'
@@ -148,10 +148,6 @@ import { defineVideoPlatformSettings, resolveVideoPlatform } from './video-platf
 import { builtWeb, hasBuiltWeb, MISSING_BUILD_WARNING, viteWeb } from './web.ts'
 import { Worktrees } from './worktrees.ts'
 
-declare const __DFS_DEVELOPMENT__: boolean | undefined
-const development = typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ === true
-if (development && (!process.send || !developmentVersion() || !process.env.DFS_CONSOLE_HOME || !process.env.PORT))
-  throw new Error('DFS_CONSOLE_DEV_VERSION')
 const config = loadConfig()
 const desktopPort = takeDesktopFlag(process.env) ? new WindowPort() : null
 const nodeRuntime = takeNodeRuntime(process.env)
@@ -271,6 +267,7 @@ const existingInstall = settleProjectsDirDefault(db, hadDatabase)
 const hub = new EventHub()
 const settings = new Settings({ db, publish: (event) => hub.publish(event) })
 const tailnet = new Tailnet({
+  ports: localPorts,
   run: config.tailscaleAllowed ? spawnTailscale() : refuseTailscale(),
   localPort: config.port,
   allowed: config.tailscaleAllowed,
@@ -287,7 +284,7 @@ setAmbientLanguage(consoleLanguage(settings))
 const preparedProjectsDir = prepareDefaultProjectsDir(settings)
 if (preparedProjectsDir) console.log(copyOf(mainCopy).projectsDir(preparedProjectsDir))
 const newProjectsDir = () => settings.get<string>(CONSOLE_SETTINGS.newProjectsDir)
-const projects = new Projects(db, { isolatedRoot: config.isolated || development ? newProjectsDir() : undefined })
+const projects = new Projects(db, { isolatedRoot: config.isolated ? newProjectsDir() : undefined })
 const creator = new ProjectCreator({ projects, newProjectsDir, publish: (event) => hub.publish(event) })
 const secrets = new SecretStore(join(config.dataDir, 'secrets'))
 defineProviderSettings(settings, { secrets })
@@ -350,15 +347,17 @@ wireProviderSettings({ settings, changed: (provider) => registry.changed(provide
 const connections = new Connections()
 const localOrigin = `http://${config.host}:${config.port}`
 const embedCodes = new EmbedCodes()
-const currentReachability = () =>
-  reachability({
+const currentReachability = () => ({
+  https: tailnet.portInfo,
+  ...reachability({
     local: localOrigin,
     tailnet: tailnet.state,
     tailscaleAllowed: config.tailscaleAllowed,
     tailscaleFound: tailscaleFound(),
     lan: listener?.state ?? { kind: 'off' },
     direct: listener?.directOrigins() ?? directOrigins(config.port),
-  })
+  }),
+})
 let remoteRendersPage: RemoteRendersPage | null = null
 let migration: MigrationProgress | null = null
 const host = new PluginHost({
@@ -392,7 +391,6 @@ const host = new PluginHost({
 const storage = new Storage({
   db,
   home: config.home,
-  fixedStorage: development,
   consoleRepo: config.repoDir,
   plugins: () => host.plugins,
   projectDirs: () => projects.list().map((project) => project.dir),
@@ -596,7 +594,7 @@ const desktop = desktopPort ? new DesktopChannel(desktopPort) : null
 const transfers = new Transfers((threadId, list) => hub.publish({ type: 'transfers', threadId, transfers: list }))
 const editorDataDir = join(config.pluginDataDir, EDITOR_PLUGIN_ID)
 const idle =
-  desktop || resident || development
+  desktop || resident
     ? new IdleCheck({
         conversations: () => ({ ...conversations.busyCounts(), queued: conversations.queuedCount() }),
         plugins: () => host.work(),
@@ -614,8 +612,6 @@ const maintenance = new MaintenanceLock({
 })
 if (serverLayout && openSwitch?.step === 'switched' && openSwitch.to === serverLayout.release)
   maintenance.begin('verify', openSwitch.to)
-if (typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ && process.env.DFS_CONSOLE_DEV_VERIFY === '1')
-  maintenance.begin('verify', developmentVersion() ?? null)
 const updateLog = (line: string) => console.log(line)
 const serverUpdates = serverLayout ? new ServerUpdates(serverLayout, updateLog) : null
 if (serverUpdates) settings.defineSection({ id: UPDATES_SECTION, title: 'Updates', problem: null })
@@ -708,7 +704,16 @@ const remoteWrites = new RemoteWrites({
   localWriter: (projectId) => conversations.projectBlocked(projectId) ?? conversations.runningIn(projectId),
   activity: () => idle?.beginWrite() ?? (() => {}),
 })
-const codexTools = new CodexTools({ db, host, projects, writes: remoteWrites, turns: pluginTurns, checkpoints })
+const codexTools = new CodexTools({
+  db,
+  host,
+  projects,
+  writes: remoteWrites,
+  turns: pluginTurns,
+  checkpoints,
+  create: (project) => creator.create(project),
+  sources: () => readAgentSources(host.plugins, removedSkills(db)),
+})
 const remote: RemoteService = {
   store: remoteStore,
   identity: remoteIdentity,
@@ -807,6 +812,7 @@ const server = createConsoleServer({
     remote,
     remoteThreads,
     transfers,
+    changePort: (port, expected) => tailnet.changePort(port, expected),
     reachability: () => {
       tailnet.check()
       return currentReachability()
@@ -824,7 +830,7 @@ const server = createConsoleServer({
   hostThreads: codexTools.threads(hostThreads),
   hostItemsChanged: (projectId, pluginId) => {
     projectItems.itemsChanged(projectId)
-    void itemUses.changed(pluginId)
+    void itemUses.changed(pluginId, projectId)
   },
   hostItemUses: (request) => itemUses.of(request),
   hostRemoteRead: (pluginId, input) => machinesRead.read(pluginId, input),
@@ -890,6 +896,17 @@ async function announce() {
   console.log(formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHint))
 }
 
+const codexWorkbench = workbenchActions({
+  db,
+  embedCodes,
+  localOrigin,
+  embedOrigin: () => httpsOrigin(tailnet.state.kind === 'on' ? tailnet.state.url : null),
+  host,
+  name: machineName,
+  language: () => consoleLanguage(settings),
+  projects: () => projects.list(),
+})
+
 const control = new ControlSocket({
   dataDir: config.dataDir,
   handlers: {
@@ -910,16 +927,7 @@ const control = new ControlSocket({
     actions: (): Record<string, ControlAction> => ({
       ...countActivity(
         {
-          ...workbenchActions({
-            db,
-            embedCodes,
-            localOrigin,
-            embedOrigin: () => httpsOrigin(tailnet.state.kind === 'on' ? tailnet.state.url : null),
-            host,
-            name: machineName,
-            language: () => consoleLanguage(settings),
-            projects: () => projects.list(),
-          }),
+          ...codexWorkbench,
           ...codexTools.actions(),
         },
         idle,
@@ -1056,21 +1064,15 @@ startConsoleListener(settings, consoleListener).then(
     }
     announce().catch((error) => console.error(copyOf(mainCopy).pairNotPrinted, error))
     control.start().catch((error) => console.error(copyOf(mainCopy).controlFailed, error))
+    if (desktopPort)
+      void desktopLoginItem(config.dataDir, config.port)
+        .upgrade()
+        .catch((error) => console.error(error))
     serverUpdates?.start()
     autoUpdate?.start()
     remote.grantor.start()
     daily.start()
     for (const projectId of interruptedRenders) void host.ensureStarted(projectId, EDITOR_PLUGIN_ID)
-    if (typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ && idle)
-      developmentHost({
-        idle,
-        maintenance,
-        web,
-        shutdown,
-        root: resolve(config.repoDir, '../..'),
-        pluginApi: formatPageApi(buildApi.plugins),
-        publish: () => hub.publish({ type: 'build', build: web.build(), release, api: buildApi }),
-      })
   },
   (error: NodeJS.ErrnoException) => {
     console.error(error.code === 'EADDRINUSE' ? copyOf(mainCopy).portInUse(config.port) : error)
@@ -1104,7 +1106,5 @@ async function shutdown() {
   process.exit(0)
 }
 
-process.on('SIGINT', () => {
-  if (!development) void shutdown()
-})
+process.on('SIGINT', () => void shutdown())
 process.on('SIGTERM', () => void shutdown())

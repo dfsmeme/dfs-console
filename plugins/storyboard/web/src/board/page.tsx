@@ -13,7 +13,7 @@ import { EmptyContent } from '@dfs/ui/components/ui/empty'
 import { useAssistantContext } from '@dfs/ui/lib/assistant-context'
 import { compose } from '@dfs/ui/lib/compose'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
-import { embedded, onViewParams, postViewParams, useCitation } from '@dfs/ui/lib/host'
+import { embedded, onViewParams, postViewParams, useCitation, useSelectedRefs } from '@dfs/ui/lib/host'
 import { legacyKey, parseKept } from '@dfs/ui/lib/kept-comments'
 import { useCopy } from '@dfs/ui/lib/language'
 import { refDragProps, useCanDragRefs } from '@dfs/ui/lib/ref-drag'
@@ -213,7 +213,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const keepComment = (draft: Omit<Comment, 'id'>) => saveNotes([convert(draft)])
   const [wanted, setWanted] = useState<Wanted | null>(takeWanted)
   const [absent, setAbsent] = useState<string | null>(null)
-  const [focused, setFocused] = useState<string | null>(panels[0]?.id ?? null)
+  const [focused, setFocused] = useState<string | null>(null)
   const [styleDraft, setStyleDraft] = useState<StyleDraft | null>(null)
   const [commentTarget, setCommentTarget] = useState<readonly string[] | null>(null)
   const [commentPrefill, setCommentPrefill] = useState('')
@@ -274,6 +274,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     focus(id)
     setOpened((now) => (locate && now?.kind !== 'panel' ? now : { kind: 'panel', id }))
     reveal(id, locate ? 'center' : 'nearest')
+    if (locate && !isEditableField(document.activeElement)) focusRow(`panel-${id}`)
   }, [wanted, panels, reveal, focus, selected])
 
   const picked = panels.filter((panel) => selected.has(panel.id))
@@ -288,6 +289,9 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const shown = showingPicked ? picked : panels
   const active = panels.find((p) => p.id === focused) ?? panels[0]
   const current = picked[0] ?? active
+  useSelectedRefs(
+    (pickedCount ? picked : active && active.id === focused ? [active] : []).map(({ id }) => ({ kind: 'panel', id })),
+  )
   const currentTime = current ? timeline.times.get(current.id) : null
   const land = (id: string, block: ScrollLogicalPosition, cell?: string) => {
     setFocused(id)
@@ -351,7 +355,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const nextUnread = () => {
     setOpened(null)
     const order = panels.map((panel) => panel.id)
-    const from = focused ? order.indexOf(focused) : -1
+    const from = active ? order.indexOf(active.id) : -1
     const id = [...order.slice(from + 1), ...order.slice(0, from + 1)].find((candidate) => unread.has(candidate))
     if (!id) return
     setOnly(false)

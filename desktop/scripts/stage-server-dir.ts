@@ -70,7 +70,8 @@ export function stageEditorPreview(source: string, target: string, edition: Edit
     if (existsSync(preview)) throw new Error('发布版里还有 Remotion 预览，请重新构建')
     return
   }
-  if (!existsSync(join(preview, 'index.html'))) throw new Error('缺少 Remotion 预览，请重新构建')
+  for (const file of ['index.html', 'sw.js'])
+    if (!existsSync(join(preview, file))) throw new Error(`缺少 Remotion 预览的 ${file}，请重新构建`)
   for (const file of [
     'web/index.html',
     'web/src/pick/jsx-dev-runtime.ts',
@@ -78,14 +79,11 @@ export function stageEditorPreview(source: string, target: string, edition: Edit
     'web/src/remotion/check-compositions.tsx',
     'web/src/remotion/composition-registry.tsx',
     'web/src/remotion/internals.ts',
-    'web/sw/main.ts',
-    'web/sw/serve.ts',
-    'shared/local-cache.ts',
   ])
     cpSync(join(source, file), join(target, file))
 }
 
-interface StageOptions {
+export async function stageServerDir(options: {
   repoDir: string
   serverDir: string
   edition: Edition
@@ -93,9 +91,7 @@ interface StageOptions {
   arch: string
   version: string
   electronVersion: string | null
-}
-
-export async function stageServerDir(options: StageOptions) {
+}) {
   const { repoDir, serverDir, edition } = options
   const release = edition === 'release'
   const define = { __DFS_RELEASE__: JSON.stringify(release) }
@@ -125,13 +121,6 @@ export async function stageServerDir(options: StageOptions) {
     }
   }
 
-  stageRuntimeDependencies(options)
-}
-
-export function stageRuntimeDependencies(options: StageOptions & { development?: boolean }) {
-  const { repoDir, serverDir, edition } = options
-  const release = edition === 'release'
-  const pluginIds = pluginIdsOf(repoDir)
   for (const dir of [
     'console',
     ...pluginIds.map((id) => `plugins/${id}`),
@@ -141,8 +130,7 @@ export function stageRuntimeDependencies(options: StageOptions & { development?:
     'packages/updater',
   ]) {
     const file = join(serverDir, dir, 'package.json')
-    mkdirSync(join(serverDir, dir), { recursive: true })
-    writeJson(file, stagedDependencies(readJson(join(repoDir, dir, 'package.json')), edition))
+    writeJson(file, stagedDependencies(readJson(file), edition))
   }
 
   const rootManifest = readJson<Record<string, unknown>>(join(repoDir, 'package.json'))
@@ -156,9 +144,7 @@ export function stageRuntimeDependencies(options: StageOptions & { development?:
   })
   writeFileSync(join(serverDir, 'pnpm-workspace.yaml'), 'packages:\n  - console\n  - plugins/*\n  - packages/*\n')
   cpSync(join(repoDir, 'pnpm-lock.yaml'), join(serverDir, 'pnpm-lock.yaml'))
-  const args = installArgs(options.platform)
-  if (options.development) args.push('--config.package-import-method=copy', '--ignore-scripts')
-  run(repoDir, 'pnpm', args, serverDir)
+  run(repoDir, 'pnpm', installArgs(options.platform), serverDir)
   rmSync(join(serverDir, 'pnpm-lock.yaml'), { force: true })
   for (const path of pnpmLeftovers(join(serverDir, 'node_modules'))) rmSync(path, { recursive: true, force: true })
   for (const name of unusedPackages(join(serverDir, 'node_modules'))) {
@@ -172,7 +158,6 @@ export function stageRuntimeDependencies(options: StageOptions & { development?:
   if (brokenEntries.length)
     throw new Error(`删掉了包的入口文件：\n${brokenEntries.map((file) => relative(serverDir, file)).join('\n')}`)
 
-  mkdirSync(join(serverDir, thirdPartyListOf(edition), '..'), { recursive: true })
   run(
     repoDir,
     'node',

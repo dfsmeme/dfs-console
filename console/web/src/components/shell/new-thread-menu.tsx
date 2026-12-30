@@ -87,7 +87,7 @@ function ProjectChoice({ project, purpose, current, counts, onChoose }: ChoicePr
       {project.problem ? (
         <TriangleAlert className="text-warning-foreground" />
       ) : (
-        <ProjectBadge project={project} className="size-6 rounded-[5px] text-[10px]" />
+        <ProjectBadge project={project} className="h-6 w-8 rounded-md" />
       )}
       <ProjectChoiceLabel project={project} status={copy.status[problem ?? 'online']} />
       {threads?.urgent ? (
@@ -147,11 +147,11 @@ export function ProjectSwitcher({ current, onFind }: { current: ProjectSummary |
         className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 font-semibold text-foreground text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
         {current ? (
-          <ProjectBadge project={current} className="size-6 shrink-0 rounded-md max-[1199px]:hidden" />
+          <ProjectBadge project={current} className="h-7 w-8 rounded-md max-[1199px]:hidden" />
         ) : (
           <FolderKanban className="size-4" />
         )}
-        <span className="truncate">{current ? projectLabel(current) : copy.allProjects}</span>
+        <span className="min-w-0 flex-1 truncate text-start">{current ? projectLabel(current) : copy.allProjects}</span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </MenuTrigger>
       <MenuPopup align="start" className="w-[min(20rem,calc(100vw-2rem))]">

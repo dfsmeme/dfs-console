@@ -6,15 +6,14 @@
 |---|---|---|
 | [公开桌面版](#公开桌面版) | `update-v1.json` · `dfs-console-update-v1` | 公开仓库 GitHub Releases 的 latest 直链，桌面公钥，只有桌面安装包 |
 | [自用常驻服务](#自用通道) | `server-v1.json` · `dfs-console-server-v1` | 主机本地目录，自用公钥，限自用服务包 |
-| [试用](#试用包) | `trial-v1.json` · `dfs-console-trial-v1` | 离线 `.dfs-trial` 文件，桌面公钥，限发布版服务包 |
 
-格式参与签名，三种清单互不通用。以下 `pnpm release-manifest`、`pnpm stage` 和假发布站命令在 `desktop/` 运行。其余 pnpm 命令从仓库根运行，服务包脚本由根目录转到 `desktop/`，路径参数用绝对路径。主机命令 `dfs-console` 指目标安装的 `<程序目录>/current/bin/dfs-console`（Linux），先核对命令指向和 `<程序目录>/install.json`。
+格式参与签名，两种清单互不通用。以下 `pnpm release-manifest`、`pnpm stage` 和假发布站命令在 `desktop/` 运行。其余 pnpm 命令从仓库根运行，服务包脚本由根目录转到 `desktop/`，路径参数用绝对路径。主机命令 `dfs-console` 指目标安装的 `<程序目录>/current/bin/dfs-console`（Linux），先核对命令指向和 `<程序目录>/install.json`。
 
 ## 发布前
 
 - 对准已验证的 main 提交、构建版本、目标平台和通道。打包前查 `git status`，打包后核对提交号和产物。服务包输出放仓库外的新目录，`--out` 不改变内部暂存目录 `desktop/build/stage-server/`，同一工作区串行打包。
 - 对照上一版检查工作台和插件的库迁移、额外权限、可否回退。涉及迁移时在[隔离副本](../console/AGENTS.md#需要工作台数据副本时)验证备份、迁移、重新打开和失败恢复。上线前先为工作台和插件的库做一致备份，核对备份可恢复、可用空间充足。工作台及插件的库快照不含视频工程和外部存储，受影响内容另行备份。
-- 签名时按风险加 `--migration "<迁移风险说明>"`。不可逆再加 `--irreversible`，需手动迁移再加 `--manual-migration`，两者都要求有迁移说明。额外权限用 `--permission "<权限说明>"`。仅写迁移说明会提示风险。不可逆、手动迁移或额外权限会阻止自动安装，要求显式确认。适用于 `release-manifest sign`、`publish:server` 和 `publish:server trial`。
+- 签名时按风险加 `--migration "<迁移风险说明>"`。不可逆再加 `--irreversible`，需手动迁移再加 `--manual-migration`，两者都要求有迁移说明。额外权限用 `--permission "<权限说明>"`。仅写迁移说明会提示风险。不可逆、手动迁移或额外权限会阻止自动安装，要求显式确认。适用于 `release-manifest sign` 和 `publish:server`。
 
 ## 版本号
 
@@ -24,7 +23,7 @@
 
 ## 装到自己的电脑
 
-负责人的 Linux 和 Mac 各自从源码构建带 Remotion 的自用桌面包，Claude 仍限 API key 或云厂商（[决策 0071](decisions/0071-main-desktop.md)）。只供本人使用，不发布、不放进试用包。每个改动验证并合入 main 后，由合入的工作者直接装到负责人的每台电脑，不等另外安排。只改文档、测试等不进安装包的内容不用装。在仓库根运行：
+负责人的 Linux 和 Mac 各自从源码构建带 Remotion 的自用桌面包，Claude 仍限 API key 或云厂商（[决策 0071](decisions/0071-main-desktop.md)）。只供本人使用，不发布。每个改动验证并合入 main 后，由合入的工作者直接装到负责人的每台电脑，不等另外安排。只改文档、测试等不进安装包的内容不用装。在仓库根运行：
 
 ```sh
 pnpm install:main --mac <Mac 的 SSH 主机名> --wait
@@ -46,7 +45,7 @@ pnpm install:main --mac <Mac 的 SSH 主机名> --wait
 
 ## 桌面数据库保护
 
-- AppImage、Windows 自动安装和 `install:main` 的 `install-package` 在服务停止后持有同一把数据目录锁，换包前给选中的本机工作台拍快照。另一服务还占着目录就不换。mac、deb 手工覆盖、老安装器首次换入新版没有这一步，新程序首次打开原库、发现程序版本改变或需要升级时，在任何迁移前补拍。不能保护用户在外部安装器中删掉的文件。桌面接入已有常驻服务时，只换外壳，不停服、不为外壳单独备份或回退服务数据。服务包仍按 0194/0200 用自己的维护锁、换版记录和 `update-*` 快照。
+- AppImage、Windows 自动安装和 `install:main` 的 `install-package` 在服务停止后持有同一把数据目录锁，换包前给选中的本机工作台拍快照。另一服务还占着目录就不换。mac、deb 手工覆盖、老安装器首次换入新版没有这一步，新程序首次打开原库、发现程序版本改变或需要升级时，在任何迁移前补拍。不能保护用户在外部安装器中删掉的文件。桌面接入已有常驻服务时，只换外壳，不停服、不为外壳单独备份或回退服务数据。服务包仍按 0194 用自己的维护锁、换版记录和 `update-*` 快照。
 - 快照位于 `<数据目录>/backups/upgrade-<时间>-<编号>/`，包括顶层 `*.db` 及 `data/<插件>/` 下至多两层非隐藏子目录内的库，保留相对路径。包括 `console.db`、`data/assets/assets.db`、`data/styles/style-library.db`、`data/styles/effects/effect-library.db`、`data/storyboard/storyboard.db` 和 `data/shotlist/shotlist.db` 中实际存在的库。在线备份含已提交的 WAL 内容，`snapshot.json` 记时间、库名和版本。**只备份 SQLite**，另行保全视频工程、素材原件、插件文件、密钥、桌面登录和外部存储。运行中才出现的旧插件库另在库旁 `.backups/` 留单库副本。
 - `database-state.json` 记上次就绪的程序版本、库清单和尚待核验的目标及快照。旧安装器另查 `desktop/update-install.json`。断电重开，逐库对照现库、快照和版本，已提交的步骤跳过，未提交的由 SQLite 回滚。快照不完整、原库丢失或版本异常时保留现场，先看 `logs/console.log`、`logs/desktop.log` 和上述记录。未登记过、无历史记录且文件和配套日志都不存在的库无法与从未使用区分，旧安装升级前应另核对目录和原有备份。
 - 出错先停写，退出目标服务和自启项，保全数据目录（包括 `-wal`、`-shm`、`-journal`）、程序、记录、日志和快照。核实路径、权限、空间后优先用同一新版继续。换回程序前核对各库完整性和版本，新建库只有完全空白才算兼容；不能只看 `.previous`。任何自动换回都不还原数据。`install:main` 失败留旧程序供核对，手工换包需自行保留程序。
@@ -97,14 +96,14 @@ pnpm install:main --mac <Mac 的 SSH 主机名> --wait
 
 ## 续签
 
-三种清单有效期均为 60 天。公开桌面和自用通道的 `status` 只读验签，显示版本、序号和到期时间，不用私钥。退出码 0 正常，1 剩余不足 14 天或已过期，2 读取或验签失败。查版拒绝过期清单，先核对时钟。上次验过的结果和已核对的包仍可能可用。
+两种清单有效期均为 60 天。公开桌面和自用通道的 `status` 只读验签，显示版本、序号和到期时间，不用私钥。退出码 0 正常，1 剩余不足 14 天或已过期，2 读取或验签失败。查版拒绝过期清单，先核对时钟。上次验过的结果和已核对的包仍可能可用。
 
 | 目标 | 检查 | 没有新版且临近到期时，在签名机续签 |
 |---|---|---|
 | 公开桌面版 | `pnpm release-manifest status` | `pnpm release-manifest renew --tag vX.Y.Z`，只续已发布的最新版，替换清单、回读并自动烟测。替换期间直链可能短暂 404 |
 | 自用通道 | `pnpm publish:server status` | `pnpm publish:server renew`，同包续签，回读验签并核对包后替换清单。自定义通道两条命令都带 `--channel <目录>` |
 
-续签保持版本和包不变，序号递增，更新签发和过期时间。再用对应的 `status` 核对，验签失败先查公钥、通道和文件来源。试用包没有独立的 `status` 或 `renew`，过期重新签发并交付。
+续签保持版本和包不变，序号递增，更新签发和过期时间。再用对应的 `status` 核对，验签失败先查公钥、通道和文件来源。
 
 ## 桌面版换钥
 
@@ -159,14 +158,16 @@ pnpm install:main --mac <Mac 的 SSH 主机名> --wait
 - 不兼容时 `current` 也会指回旧版，但只在本机 `http://127.0.0.1:<端口>/` 返回恢复页（503），不开库。按页上列的库、备份和日志定位问题。先停目标服务，保全现库及对应的 `-wal`、`-shm`、事务记录和日志。核对快照与受影响库，确认可能丢失快照后的写入且获准恢复后，才按一致的备份恢复所需库，勿混用遗留日志文件。备份不全、原版本不可读或无法确认兼容时保留现场，先解决数据问题。
 - 只有事务在 `recovery` 且库已处理好时才运行 `dfs-console update --leave-recovery`。它停服务重查同一兼容条件，仍不兼容就重启恢复页并报错。兼容才恢复原指向、完成回退、启动旧服务。按上面的上线核验复查旧版和数据。
 
-## 试用包
+## 发布版服务包
 
-[0200](stories/0200-trial-package-update.md) 的发布版服务包走离线文件。经授权后用桌面签名私钥（`--key` 或 `DFS_UPDATE_SIGNING_KEY`，口令同桌面版），测试时显式传临时密钥。
+`pnpm stage:server --edition release --out "<仓库外的新目录>"` 打 Linux 包，加 `--platform win32` 或 `--platform darwin` 打另外两个平台（[常驻服务包](../desktop/AGENTS.md#常驻服务包)）。发布版没有更新通道，装着的程序不自己查版，换新版靠安装同平台的新包。
 
-1. `pnpm stage:server --edition release --out "<仓库外的新目录>"` 打包，内置 `desktop/update-keys.json` 的公钥，缺公钥就失败。测试改用 `--server-key <测试公钥文件>`。
-2. `pnpm publish:server trial --package "<发布版服务包绝对路径>" --out "<仓库外已有目录>"`，按需带 `--notes="…"` 和风险参数。输出 `dfs-console-<版本>+<构建>.dfs-trial`，也可指定以 `.dfs-trial` 结尾的新文件，不覆盖。签名公钥必须在包里。签好后回读 tar 内的 `trial-v1.json`（`channel: "trial"`，序号取签发时间的秒数）和 `packages/`，验签并核对大小及 sha256。
-3. **平台限制**。参数解析允许多个 `--package`，但 [readPackage](../desktop/scripts/server-channel.ts) 只接收 Linux x64，且[清单核验](../packages/updater/src/server-manifest.ts)拒绝重复平台与架构。目前用一份 Linux x64 包。Windows 的双击入口和 macOS 的命令入口均需对应平台的签名包，当前签发脚本无法产出。
-4. 在匹配的发布版服务上先核对备份和空闲，再用 `dfs-console update --from "<试用包>"`，需要时同命令加 `--confirm`。核验签名、平台、类别、序号和版本后仅安装更新的构建，已见记录在 `<状态目录>/trial-check.json`。核验和[失败恢复](#服务包失败与恢复)同上，不查自用通道。
+从停用的试用包（0200）迁过来和平时换新版走同一条路：
+
+1. 在旧版上跑 `dfs-console status`。有未结束的换版先用 `dfs-console update --resume` 收尾，停在恢复模式就按[服务包失败与恢复](#服务包失败与恢复)处理。没收尾就装新包，启动时可能按旧记录退回旧版。
+2. 留好旧的安装包，备份数据目录。安装新包**不会自动换回**，也不验签名，只装负责人直接交付的包。
+3. Windows 运行新的安装程序，macOS 打开新的 `DFS Console Server.app`，Linux 解开新包后跑 `bin/dfs-console install --wait`（装在别处时加 `--prefix <程序目录>`）。端口、数据目录、配对和项目沿用。Linux 会打开开机自启，原来不用的再跑 `dfs-console uninstall`。
+4. 用 `dfs-console status` 核对版本。起不来时先看日志，按[桌面数据库保护](#桌面数据库保护)核对库没有升级，再装回旧包。
 
 ## 不做
 

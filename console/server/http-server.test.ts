@@ -22,6 +22,7 @@ import { IdleCheck } from './idle.ts'
 import type { LocalService } from './local-service.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { PROJECT_FILE } from './projects.ts'
+import { startTestConsole, type TestConsole } from './test-console.ts'
 import {
   connectWebSocket,
   echoGlobalPlugin,
@@ -30,8 +31,6 @@ import {
   makeVideoRepo,
   openEventClient,
   startHttpServer,
-  startTestConsole,
-  type TestConsole,
   until,
   writeJson,
 } from './testing.ts'

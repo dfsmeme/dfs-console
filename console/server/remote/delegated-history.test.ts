@@ -4,11 +4,13 @@ import { DEFAULT_MODEL_TRAITS, remoteProjectId } from '../../shared/api.ts'
 import { openDatabase } from '../db.ts'
 import type { Projects } from '../projects.ts'
 import { ThreadStore } from '../threads/store.ts'
+import { AgentHistory } from './agent-history.ts'
 import type { AgentRuntime } from './agent-tasks.ts'
 import type { RemoteBridge } from './bridge.ts'
 import { Delegation } from './delegation.ts'
 import { RemoteError } from './files.ts'
 import { nonce, relationshipFor } from './peer-handshake.ts'
+import { ProjectTasks } from './project-tasks.ts'
 import type { RemoteService } from './service.ts'
 import { type Relationship, RemoteStore } from './store.ts'
 import { delegatedPrefix, delegatedTurn, type TaskRequest } from './task-protocol.ts'
@@ -115,7 +117,13 @@ function pair(a: Node, b: Node) {
   }
 }
 
+function returned<T>(spy: { mock: { results: { type: string; value: T }[] } }) {
+  return spy.mock.results.filter((item) => item.type === 'return').map((item) => item.value)
+}
+
 async function setup(mode = 'separate') {
+  const prepare = vi.spyOn(AgentHistory.prototype, 'prepare')
+  const decide = vi.spyOn(ProjectTasks.prototype, 'decideHistory')
   let now = 1_000_000
   vi.spyOn(Date, 'now').mockImplementation(() => now)
   const a = memory('a')
@@ -212,7 +220,15 @@ async function setup(mode = 'separate') {
   expect(known.entries.at(-1)?.text).toBe('Known reply')
   const saved = history()
   a.task.mockClear()
+  prepare.mockClear()
   return {
+    preparations: () => returned(prepare),
+    decisions: () => returned(decide),
+    replay: async () => {
+      const args = a.task.mock.calls.findLast(([, request]) => request.action === 'received')
+      if (!args) throw Error()
+      await expect(a.task(...args)).rejects.toMatchObject({ code: expect.stringMatching(/^(unverified-task|denied)$/) })
+    },
     a,
     b,
     c,
@@ -612,12 +628,8 @@ describe('签收与撤权的顺序', () => {
   })
 })
 
-function preparations(b: Node) {
-  return b.db.prepare('SELECT task_id,digest FROM remote_agent_receipts').all()
-}
-
-function decisions(c: Node) {
-  return c.db.prepare('SELECT task_id,digest,sequence FROM remote_project_receipts').all()
+function writes({ db }: Node) {
+  return Number(db.prepare('SELECT total_changes() AS count').get()?.count)
 }
 
 function reconnect(from: Node, to: Node) {
@@ -630,14 +642,15 @@ describe('助手准备和项目裁定', () => {
   it.each(['operator', 'assistant', 'regrant', 'expired', 'project-restart', 'operator-link', 'agent-link'])(
     '准备后裁定前失效，即使两端清单未更新也只保留原范围 %s',
     async (mode) => {
-      const { a, b, c, id, handlers, update, history, saved, view, known, revoke, grant, expire } = await setup()
-      const previous = decisions(c)
+      const s = await setup()
+      const { a, b, c, handlers, update, history, saved, view, known, revoke, grant, expire } = s
+      const previous = s.decisions()
       update()
       let staged = false
       handlers.set('before-decide-history', () => {
-        expect(preparations(b)).toEqual([{ task_id: id, digest: expect.any(String) }])
+        expect(s.preparations()).toEqual([expect.any(String)])
         expect(history()).toEqual(saved)
-        expect(decisions(c)).toEqual(previous)
+        expect(s.decisions()).toEqual(previous)
         staged = true
         a.projects.mockReturnValue(a.projects())
         b.projects.mockReturnValue(b.projects())
@@ -655,8 +668,8 @@ describe('助手准备和项目裁定', () => {
       expect(current.stamp).toBeNull()
       expect(current.sessions).toEqual(known.sessions)
       expect(current.entries).toEqual(known.entries)
-      expect(decisions(c)).toEqual(previous)
-      expect(preparations(b)).toEqual([])
+      expect(s.decisions()).toEqual(previous)
+      await s.replay()
       expect(history()).toEqual(saved)
       revoke(a)
       b.build()
@@ -665,19 +678,20 @@ describe('助手准备和项目裁定', () => {
   )
 
   it.each(['separate', 'agent', 'operator'])('助手准备后操作端复核失效，不能签收 %s', async (mode) => {
-    const { a, b, c, handlers, update, history, saved, view, known, revoke } = await setup(mode)
-    const previous = decisions(c)
+    const s = await setup(mode)
+    const { a, b, c, handlers, update, history, saved, view, known, revoke } = s
+    const previous = s.decisions()
     update()
     handlers.set('before-approve-history', () => {
-      expect(preparations(b)).toHaveLength(1)
+      expect(s.preparations()).toHaveLength(1)
       expect(history()).toEqual(saved)
       revoke(c === a ? b : a)
     })
     const current = await view()
     expect(current.stamp).toBeNull()
     expect(current.entries).toEqual(known.entries)
-    expect(preparations(b)).toEqual([])
-    expect(decisions(c)).toEqual(previous)
+    await s.replay()
+    expect(s.decisions()).toEqual(previous)
     b.build()
     expect(history()).toEqual(saved)
   })
@@ -685,8 +699,9 @@ describe('助手准备和项目裁定', () => {
   it.each(['agent-restart', 'project-link', 'lost', 'mismatch', 'unsupported', 'operator-link'])(
     '无法核实原裁定时不扩大范围也不重发 %s',
     async (mode) => {
-      const { a, b, c, handlers, update, history, saved, view, known, revoke } = await setup()
-      const previous = decisions(c)
+      const s = await setup()
+      const { a, b, c, handlers, update, history, saved, view, known, revoke } = s
+      const [previous] = s.decisions()
       update()
       b.task.mockClear()
       if (mode === 'mismatch') {
@@ -694,7 +709,7 @@ describe('助手准备和项目裁定', () => {
         if (!dispatch) throw Error()
         b.task.mockImplementation(async (id, request) => {
           const result = await dispatch(id, request)
-          return request.action === 'decide-history' ? { digest: previous[0].digest, sequence: 1 } : result
+          return request.action === 'decide-history' ? previous : result
         })
       } else if (mode === 'unsupported') {
         handlers.set('before-decide-history', () => {
@@ -702,7 +717,7 @@ describe('助手准备和项目裁定', () => {
         })
       } else {
         handlers.set('decide-history', () => {
-          expect(preparations(b)).toHaveLength(1)
+          expect(s.preparations()).toHaveLength(1)
           if (mode === 'agent-restart') b.build()
           else if (mode === 'project-link') reconnect(b, c)
           else if (mode === 'operator-link') reconnect(b, a)
@@ -714,9 +729,9 @@ describe('助手准备和项目裁定', () => {
       expect(current.sessions).toEqual(known.sessions)
       expect(current.stamp).toBeNull()
       expect(history()).toEqual(saved)
-      expect(preparations(b)).toEqual([])
+      await s.replay()
       expect(b.task.mock.calls.filter(([, req]) => req.action === 'decide-history')).toHaveLength(1)
-      expect(decisions(c)[0].sequence).toBe(mode === 'unsupported' ? 1 : 2)
+      expect(s.decisions()).toHaveLength(mode === 'unsupported' ? 1 : 2)
       revoke(a)
       b.build()
       expect((await view()).entries).toEqual(known.entries)
@@ -724,18 +739,21 @@ describe('助手准备和项目裁定', () => {
   )
 
   it('已裁定后才撤权，本次舍弃增量，下次可读原授权下已签收的内容', async () => {
-    const { a, b, c, id, handlers, update, history, saved, view, known, revoke } = await setup()
+    const s = await setup()
+    const { a, b, handlers, update, history, saved, view, known, revoke } = s
     update()
     handlers.set('decide-history', () => {
       expect(history()).toEqual(saved)
-      expect(decisions(c)).toEqual([{ task_id: id, digest: preparations(b)[0].digest, sequence: 2 }])
+      expect(s.preparations()).toHaveLength(1)
+      expect(s.decisions()).toHaveLength(2)
+      expect(s.decisions()[1].digest).toBe(s.preparations()[0])
       revoke(a)
     })
     const current = await view()
     expect(current.entries).toEqual(known.entries)
     expect(current.sessions).toEqual(known.sessions)
     expect(current.stamp).toBeNull()
-    expect(preparations(b)).toEqual([])
+    await s.replay()
     expect(history()?.title).toBe('New title')
     b.build()
     const restored = await view()
@@ -745,7 +763,7 @@ describe('助手准备和项目裁定', () => {
   })
 
   it('原连续期内续期，裁定仍按原任务核验，不沿用旧摘要发送', async () => {
-    const { a, b, c, handlers, update, view, known, revoke } = await setup()
+    const { a, b, c, handlers, update, view, known, revoke, decisions } = await setup()
     update()
     handlers.set('before-received', () => {
       handlers.set('visible', () => {
@@ -759,19 +777,21 @@ describe('助手准备和项目裁定', () => {
     const current = await view()
     expect(current.entries).toEqual(known.entries)
     expect(current.stamp).toBeNull()
-    expect(decisions(c)[0].sequence).toBe(2)
+    expect(decisions()).toHaveLength(2)
     revoke(a)
     b.build()
     expect((await view()).entries.at(-1)?.image).toBeTruthy()
   })
 
   it('一次性回执、操作端确认和裁定票据均只生效一次，服务重建后旧票据失效', async () => {
-    const { a, b, c, update, view, history } = await setup()
+    const { a, b, c, update, view, history, decisions } = await setup()
     b.task.mockClear()
     update()
+    const written = [b, c].map(writes)
     expect((await view()).stamp).toBeTruthy()
+    expect([b, c].map(writes)).toEqual([written[0] + 1, written[1]])
     const saved = history()
-    const previous = decisions(c)
+    const previous = decisions()
     const calls = [...a.task.mock.calls, ...b.task.mock.calls]
     for (const restart of [false, true]) {
       if (restart) {
@@ -785,25 +805,25 @@ describe('助手准备和项目裁定', () => {
         await expect(from.task(...args)).rejects.toMatchObject({ code: 'unverified-task' })
       }
     }
-    expect(decisions(c)).toEqual(previous)
-    expect(preparations(b)).toEqual([])
+    expect(decisions()).toEqual(previous)
     expect(history()).toEqual(saved)
   })
 
   it.each(['approve-history', 'decide-history'])('等待 %s 时助手调用权失效，丢答复也不能返回旧历史', async (phase) => {
-    const { b, operator, handlers, update, history, saved, view } = await setup()
+    const { b, operator, handlers, update, history, saved, view, replay } = await setup()
     update()
     handlers.set(phase, () => {
       b.tasks.agent.allow(operator, false)
       throw new RemoteError('timeout', 'timeout')
     })
     await expect(view()).rejects.toMatchObject({ code: 'denied' })
+    b.tasks.agent.allow(operator, true)
+    await replay()
     expect(history()).toEqual(saved)
-    expect(preparations(b)).toEqual([])
   })
 
   it.each(['visible', 'received'])('旧端只返回原格式的 %s 答复，不能放行增量', async (phase) => {
-    const { a, b, c, update, history, saved, view, known } = await setup()
+    const { a, b, update, history, saved, view, known, preparations, decisions } = await setup()
     update()
     const from = phase === 'visible' ? b : a
     const dispatch = from.task.getMockImplementation()
@@ -819,23 +839,22 @@ describe('助手准备和项目裁定', () => {
     expect(current.sessions).toEqual(known.sessions)
     expect(current.stamp).toBeNull()
     expect(history()).toEqual(saved)
-    expect(preparations(b)).toEqual([])
-    expect(decisions(c)[0].sequence).toBe(1)
+    expect(preparations()).toEqual([])
+    expect(decisions()).toHaveLength(1)
   })
 
   it.each(['body', 'list'])('同时间戳较早裁定晚到，不能覆盖已签收的较新快照 %s', async (mode) => {
-    const { a, b, c, handlers, update, view, list, revoke } = await setup()
+    const { a, b, handlers, update, view, list, revoke, replay, decisions } = await setup()
     let newer: Awaited<ReturnType<typeof view>> | undefined
     handlers.set('decide-history', async () => {
       update()
       newer = await view()
     })
     const current = await (mode === 'list' ? list() : view())
-    expect(decisions(c)).toHaveLength(1)
-    expect(decisions(c)[0].sequence).toBe(3)
+    expect(decisions()).toHaveLength(3)
     expect(current.sessions).toEqual(newer?.sessions)
     expect(current.entries).toEqual(mode === 'list' ? [] : newer?.entries)
-    expect(preparations(b)).toEqual([])
+    await replay()
     revoke(a)
     b.build()
     const restored = await view()

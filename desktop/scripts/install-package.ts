@@ -16,9 +16,10 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { localChoices, localLock } from '@dfs/contracts/local-console'
+import { localChoices } from '@dfs/contracts/local-console'
 import { callControl, controlTarget, type LocalWorkspace } from '@dfs/contracts/local-control'
 import { verifiedVersion } from '@dfs/updater/data'
+import { activeLock } from '@dfs/updater/data-lock'
 import { readInventory, requireDatabases, withInstallSnapshot } from '@dfs/updater/upgrade'
 import { requestMacWindow, restoreMacWindow, swapMacApp } from './install-mac.ts'
 import { alive, desktopEntry, linuxPaths, MAC_APP, packageName } from './install-plan.ts'
@@ -47,10 +48,7 @@ if (!selection.selected) throw new Error('这台电脑有多份工作台数据�
 const { dataDir, prefix } = selection.selected
 if (prefix) throw new Error(`这台电脑还由常驻服务包管着数据目录（${prefix}），先卸掉它`)
 
-const service = () => {
-  const lock = localLock(dataDir)
-  return lock && alive(lock.pid) ? lock : null
-}
+const service = () => activeLock(dataDir)
 
 function windowPid() {
   try {

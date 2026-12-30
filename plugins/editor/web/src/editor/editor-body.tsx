@@ -5,11 +5,11 @@ import { readStored, storageKeys, writeStored } from '@/lib/storage'
 import { editorBodyCopy } from '../copy/editor/editor-body'
 import {
   DIVIDER_HEIGHT,
+  STAGE_PADDING,
   sheetShareAfter,
   sheetSplit,
   sidePanelMode,
   sidePanelWidth,
-  stagePadding,
   storedHeight,
   storedShare,
   timelinePanelHeight,
@@ -50,7 +50,6 @@ export function useEditorLayout({
   const sheetOpen = panelOpen && panelMode === 'sheet'
   const stageWidth = Math.max(0, root.width - (docked ? panelWidth : 0))
   const pictureRoom = panelMode === 'stage' ? root.width : stageWidth
-  const padding = stagePadding(pictureRoom)
   const timelineHeight = timelinePanelHeight({
     stored: storedTimelineHeight,
     available: root.height,
@@ -164,7 +163,7 @@ export function useEditorLayout({
     panelMode,
     panelWidth,
     sheetOpen,
-    padding,
+    padding: STAGE_PADDING,
     timelineHeight,
     sheetTimelineHeight,
     startResize,

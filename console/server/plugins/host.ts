@@ -708,11 +708,11 @@ export class PluginHost {
     )
   }
 
-  async notify(event: HostEvent, wants: (pluginId: string) => boolean = () => true) {
+  async notify(event: HostEvent, wants: (pluginId: string, projectId: string | null) => boolean = () => true) {
     const instances = [...this.#instances.values()].filter(
       (instance) =>
         instance.plugin.manifest.events &&
-        wants(instance.plugin.manifest.id) &&
+        wants(instance.plugin.manifest.id, instance.projectId) &&
         instance.state === 'running' &&
         instance.port !== null,
     )

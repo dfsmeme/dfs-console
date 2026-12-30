@@ -299,10 +299,18 @@ function address(connection: ConnectionItem) {
 
 function connectionRow(connection: ConnectionItem, index: number, compact: boolean) {
   const copy = copyOf(appCopy)
-  const { id, host } = connection
+  const { id } = connection
   const renaming = ui.renamingId === id && !compact
   const failure = (renaming && ui.renameError) || (ui.rowError?.id === id && ui.rowError.text)
   const problem = failure || (!compact && connection.lastError)
+  const problemText =
+    problem &&
+    h(
+      'div',
+      { class: 'problem', 'data-key': 'problem', role: failure ? 'alert' : undefined },
+      icon('circle_alert'),
+      h('span', {}, problem),
+    )
   return h(
     'li',
     {
@@ -327,22 +335,10 @@ function connectionRow(connection: ConnectionItem, index: number, compact: boole
             address(connection),
             h('span', {}, copy.lastConnected(when(connection.lastConnectedAt))),
           ),
-          state?.development &&
-            host &&
-            h(
-              'div',
-              { class: 'meta mono' },
-              `${host.hostName && connection.name !== host.hostName ? `${host.hostName} · ` : ''}${host.version ?? copy.unknownVersion}`,
-            ),
+          problemText,
         ),
     !renaming && h('div', { class: 'actions', 'data-key': 'actions' }, ...rowActions(connection, index, compact)),
-    problem &&
-      h(
-        'div',
-        { class: 'problem', 'data-key': 'problem', role: failure ? 'alert' : undefined },
-        icon('circle_alert'),
-        h('span', {}, problem),
-      ),
+    renaming && problemText,
   )
 }
 
@@ -408,7 +404,6 @@ function topbar(list: boolean) {
           icon('arrow_left'),
           copy.connections,
         ),
-    state?.development && h('code', { 'data-key': 'dev' }, `${copy.devClient} v${state.version}`),
     list &&
       Boolean(state?.connections.length) &&
       h(
@@ -422,14 +417,6 @@ function topbar(list: boolean) {
 
 function footer() {
   const copy = copyOf(appCopy)
-  const dev = state?.development
-  if (dev)
-    return h(
-      'footer',
-      { class: 'footer', 'data-key': 'footer' },
-      h('span', { class: 'mono' }, dev.version ? copy.pageVersion(dev.version) : copy.builtIn),
-      h('span', { role: 'status', 'data-sync': dev.status }, copy[dev.status]),
-    )
   return state?.update
     ? null
     : h('footer', { class: 'footer', 'data-key': 'footer' }, copy.version(state?.version ?? ''))
@@ -481,6 +468,17 @@ function stateView(id: string, ...children: Child[]) {
   )
 }
 
+function connectionDetails(connection: ConnectionItem, showLast = false) {
+  const copy = copyOf(appCopy)
+  return h(
+    'div',
+    { class: 'destination' },
+    h('p', { class: 'name' }, connection.name),
+    h('p', { class: 'meta' }, address(connection)),
+    showLast && h('p', { class: 'meta' }, copy.lastConnected(when(connection.lastConnectedAt))),
+  )
+}
+
 function connectingView(id: string) {
   const connection = byId(id)
   return h(
@@ -490,8 +488,8 @@ function connectingView(id: string) {
       'div',
       { class: 'state late', 'data-key': 'connecting', role: 'status' },
       h('span', { class: 'state-icon' }, icon('loader_circle', 'spin')),
-      h('h1', {}, copyOf(appCopy).connecting(connection?.name ?? '')),
-      connection && h('p', { class: 'meta' }, address(connection)),
+      h('h1', {}, copyOf(appCopy).connecting),
+      connection && connectionDetails(connection),
     ),
   )
 }
@@ -506,17 +504,11 @@ function offlineView({ id, error, retryAt, retrying, kept }: Extract<ClientView,
     h(
       'div',
       { class: 'state-text', role: 'alert' },
-      h('h1', { 'data-offline': id }, copy.cantReach(connection?.name ?? '')),
+      h('h1', { 'data-offline': id }, copy.cantReach),
       h('p', {}, error),
       kept && h('p', { 'data-kept': true }, copy.pageKept),
     ),
-    connection &&
-      h(
-        'p',
-        { class: 'meta' },
-        address(connection),
-        h('span', {}, copy.lastConnected(when(connection.lastConnectedAt))),
-      ),
+    connection && connectionDetails(connection, true),
     h(
       'button',
       {
@@ -545,10 +537,10 @@ function revokedView(id: string) {
     h(
       'div',
       { class: 'state-text', role: 'alert' },
-      h('h1', { 'data-revoked': id }, copy.revokedTitle(connection?.name ?? '')),
+      h('h1', { 'data-revoked': id }, copy.revokedTitle),
       h('p', {}, copy.revokedBody),
     ),
-    connection && h('p', { class: 'meta' }, address(connection)),
+    connection && connectionDetails(connection),
     h(
       'button',
       {
@@ -573,7 +565,7 @@ function viewOf(view: ClientView) {
 
 function render() {
   if (!state) return
-  const { view, language, development } = state
+  const { view, language } = state
   setAmbientLanguage(language)
   document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'
   const next = document.createDocumentFragment()
@@ -584,10 +576,6 @@ function render() {
   if (dialog && !dialog.open) dialog.showModal()
   root.setAttribute('aria-busy', 'false')
   root.dataset.view = view.kind
-  root.toggleAttribute(
-    'data-editing',
-    Boolean(development && (ui.dialog || ui.adding || ui.renamingId || ui.confirmId || ui.target || ui.code)),
-  )
   const ticking = view.kind === 'offline' && view.retryAt !== null
   if (ticking && ticker === null) ticker = window.setInterval(render, 1000)
   if (!ticking && ticker !== null) {

@@ -237,12 +237,7 @@ export class ProjectTasks implements TaskAuthority {
         original.grant.expiresAt <= Date.now()
       )
         throw problem('changed')
-      const row = this.#db
-        .prepare(`INSERT INTO remote_project_receipts(task_id,digest,sequence) VALUES(?,?,1)
-        ON CONFLICT(task_id) DO UPDATE SET digest=excluded.digest,sequence=sequence+1 RETURNING sequence`)
-        .get(id, digest)
-      if (!row) throw unverifiedTask()
-      return { digest, sequence: Number(row.sequence) }
+      return { digest, sequence: 1 }
     })
   }
 

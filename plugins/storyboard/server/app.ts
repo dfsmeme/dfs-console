@@ -20,9 +20,11 @@ import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import type { LibraryClient } from '@dfs/plugin-server/host-client'
 import { itemsRoute } from '@dfs/plugin-server/items'
 import type { Media } from '@dfs/plugin-server/media'
+import type { Op } from '@dfs/plugin-server/ops'
 import { ownerParam } from '@dfs/plugin-server/owners'
 import { projectDeleteRoute } from '@dfs/plugin-server/project-delete'
 import { listMediaFiles } from '@dfs/plugin-server/project-files'
+import { jsonBody } from '@dfs/plugin-server/routing'
 import { WorkTracker } from '@dfs/plugin-server/work'
 import { Hono } from 'hono'
 import type {
@@ -40,7 +42,7 @@ import { problemText, visualsCopy } from './copy/visuals.ts'
 import { type ShotListClient, STANDALONE_SHOT_LIST } from './host-client.ts'
 import { StoryboardItems } from './items.ts'
 import { mainStyleRoutes } from './main-style-route.ts'
-import { type Op, styleIdsIn } from './ops.ts'
+import { styleIdsIn } from './ops.ts'
 import type { Service } from './service.ts'
 import { VisualFault, type Visuals, visualView } from './visuals.ts'
 
@@ -58,15 +60,6 @@ export interface AppDeps {
   visuals?: Visuals | null
   hosted?: boolean
   work?: WorkTracker
-}
-
-async function jsonBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const value: unknown = await request.json()
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-  } catch {
-    return {}
-  }
 }
 
 function seconds(value: string | undefined) {

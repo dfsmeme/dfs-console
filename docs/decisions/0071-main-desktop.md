@@ -10,7 +10,7 @@
 ## 决定
 
 - 仅 `install:main` 在两台电脑上各自从源码构建自用桌面包。沿用自用版引擎、依赖、许可和无公开更新源的外壳。工作台构建时关掉 Claude 订阅，保留发布版的登录校验。没有运行时开关。
-- 继续[从 main 更新](../release.md#装到自己的电脑)。公开包、试用包照旧裁剪，未经书面确认不分发 Remotion（[许可依据](../research/vendor-terms.md#remotion)）。
+- 继续[从 main 更新](../release.md#装到自己的电脑)。公开包、发布版服务包照旧裁剪，未经书面确认不分发 Remotion（[许可依据](../research/vendor-terms.md#remotion)）。
 
 ## 理由
 

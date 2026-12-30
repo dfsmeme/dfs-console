@@ -25,7 +25,7 @@ export const ApprovalActions = memo(function ApprovalActions({
     if (!blocked) onRespond(approvalId, decision)
   }
   return (
-    <div className="chat-approval-actions flex min-w-0 max-w-full flex-wrap items-center gap-2" data-approval-actions>
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" data-approval-actions>
       <BusyButton loading={isResponding} disabled={disabled} onClick={() => respond('accept')}>
         <Check className="@max-[18rem]/messages:hidden" />
         {copy.approve}

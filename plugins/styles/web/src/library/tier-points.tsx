@@ -2,6 +2,7 @@ import { localized } from '@dfs/contracts'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
+import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import type { SectionInfo } from '../../../shared/sections'
 import { itemDetailCopy } from '../copy/library/item-detail'
@@ -22,14 +23,10 @@ function Points({ points, nameOf }: { points: readonly Point[]; nameOf: ((sectio
       {bySection(shown).map((group) => (
         <div key={group.section} className="flex min-w-0 flex-col gap-1" data-point-section={group.section}>
           {nameOf ? <h4 className="m-0 font-normal text-muted-foreground text-xs">{nameOf(group.section)}</h4> : null}
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-5">
+          <ul className="m-0 flex list-disc flex-col gap-1.5 ps-4 text-sm leading-5 marker:text-muted-foreground/70">
             {group.points.map(({ section, text }) => (
-              <li
-                key={`${section}:${text}`}
-                className={cn('min-w-0 wrap-anywhere', open ? 'whitespace-pre-line' : 'line-clamp-3')}
-                data-point={section}
-              >
-                {text}
+              <li key={`${section}:${text}`} className="min-w-0 wrap-anywhere" data-point={section}>
+                <span className={cn(folds && !open ? 'line-clamp-3' : 'whitespace-pre-line')}>{text}</span>
               </li>
             ))}
           </ul>
@@ -40,9 +37,10 @@ function Points({ points, nameOf }: { points: readonly Point[]; nameOf: ((sectio
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="w-fit cursor-pointer rounded-sm text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          className="inline-flex w-fit cursor-pointer items-center gap-1 rounded-sm font-medium text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           data-points-more
         >
+          <ChevronDown className={cn('size-3.5', open && 'rotate-180')} aria-hidden="true" />
           {open ? copy.less : copy.all(points.length)}
         </button>
       ) : null}

@@ -8,17 +8,8 @@ import type {
   SettingRestartResponse,
   SettingsSnapshot,
 } from '../../shared/api.ts'
-import {
-  ECHO_PLUGIN_DIR,
-  echoPlugin,
-  makeVideoRepo,
-  pairCookie,
-  startTestConsole,
-  type TestConsole,
-  tempDir,
-  until,
-  writeJson,
-} from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { ECHO_PLUGIN_DIR, echoPlugin, makeVideoRepo, pairCookie, tempDir, until, writeJson } from '../testing.ts'
 import { PluginHost } from './host.ts'
 import { type LoadedPlugin, loadPluginManifests } from './manifests.ts'
 import { sidebarOrder } from './settings.ts'

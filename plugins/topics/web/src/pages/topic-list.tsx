@@ -8,7 +8,7 @@ import { EmptyContent } from '@dfs/ui/components/ui/empty'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { useCopy } from '@dfs/ui/lib/language'
-import { Lightbulb, Plus } from 'lucide-react'
+import { ChevronRight, Lightbulb, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { BRIEF_LIMIT, type ProjectOption, TITLE_LIMIT, type TopicSummary } from '../../../shared/api'
 import { commonCopy } from '../copy/common'
@@ -81,7 +81,7 @@ export function BriefDialog({
         maxLength={BRIEF_LIMIT}
         placeholder={copy.briefHint}
         aria-label={copy.brief}
-        className="min-h-48"
+        className="min-h-48 [&_textarea]:max-h-[45svh]"
         onChange={(event) => setDraft({ title, brief: event.target.value })}
         data-testid="new-brief-text"
       />
@@ -96,11 +96,11 @@ function Row({ topic, view }: { topic: TopicSummary; view: View }) {
     <li>
       <button
         type="button"
-        className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card p-3 text-start outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 [overflow-wrap:anywhere] text-start outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => go({ ...view, topic: topic.projectId })}
         data-testid="topic-row"
       >
-        <span className="min-w-48 flex-1">
+        <span className="min-w-0 flex-1">
           <span className="block font-semibold text-sm">{topic.title}</span>
           <span className="block text-muted-foreground text-xs">
             {[
@@ -113,7 +113,8 @@ function Row({ topic, view }: { topic: TopicSummary; view: View }) {
               .join(' · ')}
           </span>
         </span>
-        <Badge variant={topic.selected ? 'success' : 'secondary'}>{state}</Badge>
+        <Badge variant={topic.selected ? 'success' : topic.outlines ? 'warning' : 'secondary'}>{state}</Badge>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </button>
     </li>
   )
@@ -128,7 +129,7 @@ export function TopicList({ view }: { view: View }) {
   return (
     <>
       <Bar view={view}>
-        <Button size="sm" onClick={() => setAdding(true)} disabled={!data} data-testid="add-brief">
+        <Button size="sm" onClick={() => setAdding(true)} disabled={!data || !!failure} data-testid="add-brief">
           <Plus />
           {copy.newBrief}
         </Button>
@@ -139,7 +140,7 @@ export function TopicList({ view }: { view: View }) {
         <LoadingArea title={common.loading} />
       ) : data.topics.length ? (
         <main className="min-h-0 flex-1 overflow-y-auto">
-          <ul className="flex max-w-[75rem] flex-col gap-2 p-4" aria-label={copy.list}>
+          <ul className="mx-auto max-w-[75rem] divide-y px-2 py-2" aria-label={copy.list}>
             {data.topics.map((topic) => (
               <Row key={topic.projectId} topic={topic} view={view} />
             ))}

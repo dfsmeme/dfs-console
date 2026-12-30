@@ -34,7 +34,7 @@ export interface ClimbVariant {
 }
 
 export interface ClimbViewOptions {
-  host: Pick<HostClient, 'host'> | null
+  host: Pick<HostClient, 'get'> | null
   repoDir: string
   base: string
   passes: SandboxPasses
@@ -86,11 +86,11 @@ export class ClimbViews {
   }
 
   async list(): Promise<ClimbsResponse> {
-    return hostJson<ClimbsResponse>(await this.#host().host(HOST_CLIMBS_PATH))
+    return hostJson<ClimbsResponse>(await this.#host().get(HOST_CLIMBS_PATH))
   }
 
   media(hash: string) {
-    return this.#host().host(hostClimbMediaPath(hash))
+    return this.#host().get(hostClimbMediaPath(hash))
   }
 
   async play(id: string, n: number, grant: string, given: unknown): Promise<ClimbPlayResponse> {
@@ -98,7 +98,7 @@ export class ClimbViews {
     if (!project) throw new ClimbViewError(NO_TARGET, 409)
     if (project.engine === 'remotion') throw new ClimbViewError(FRAMES_ONLY(), 409)
     const checkout = await hostJson<HostClimbCheckout>(
-      await this.#host().host(hostClimbCheckoutPath(id, n), { method: 'POST' }),
+      await this.#host().get(hostClimbCheckoutPath(id, n), { method: 'POST' }),
     )
     const root = await sameRepository(checkout.root, this.#options.repoDir)
     if (!root) throw new ClimbViewError(ROOT_OUTSIDE(), 502)

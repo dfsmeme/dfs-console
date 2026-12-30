@@ -2,7 +2,8 @@ import type { HostHandOff } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CODEX_IMAGE_TOOL, type ConsoleEvent } from '../../shared/api.ts'
 import { SESSION_COOKIE } from '../cookies.ts'
-import { addProject, echoPlugin, makeVideoRepo, startTestConsole, type TestConsole, until } from '../testing.ts'
+import { startTestConsole, type TestConsole } from '../test-console.ts'
+import { addProject, echoPlugin, makeVideoRepo, until } from '../testing.ts'
 import {
   AGENT_MCP_PREFIX,
   AgentTools,

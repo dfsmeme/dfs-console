@@ -129,19 +129,19 @@ export function LongUserMessage({
       {...menu}
       className={cn('w-full min-w-0 rounded-2xl rounded-ee-sm', className)}
     >
-      <div className="flex items-center gap-2 ps-4 pe-2 pt-2.5 text-sm">
+      <div className="flex items-center gap-2 ps-3 pe-2 pt-2 text-sm">
         <MessageTime at={at} />
         <CopyRawButton text={text} className="ms-auto" />
       </div>
       <div
         id={bodyId}
         ref={bodyRef}
-        className={cn('min-w-0 px-4 pt-1 leading-relaxed', !open && 'overflow-hidden')}
+        className={cn('min-w-0 px-3 pt-1 leading-relaxed', !open && 'overflow-hidden')}
         data-long-message-body
       >
         <Markdown text={text} className={cn('wrap-anywhere', READING)} />
       </div>
-      <div className="px-2 pt-1 pb-2">
+      <div className="px-1 pt-2 pb-1.5">
         <Button
           ref={toggleRef}
           variant="ghost"
@@ -150,7 +150,7 @@ export function LongUserMessage({
           aria-controls={bodyId}
           onClick={toggle}
           data-long-message-toggle
-          className="text-muted-foreground"
+          className="font-medium text-foreground/80 hover:bg-background/60"
         >
           {open ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
           {open ? copy.hideAll : copy.showAll(length)}

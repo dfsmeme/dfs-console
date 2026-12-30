@@ -847,7 +847,7 @@ export function Composer({
           '@container/composer mx-auto w-full border-border/70 bg-card [--composer-radius:1rem] dark:bg-card',
           mini
             ? 'max-w-none shadow-lg/8 [--composer-min-rows:1] md:[--composer-min-rows:1] md:[--composer-max-rows:6]'
-            : 'max-w-(--chat-content-max-width) shadow-sm [--composer-padding:0.625rem] [--composer-max-height:24dvh]',
+            : 'max-w-(--chat-content-max-width) shadow-sm [--composer-padding:0.5rem] @min-[28rem]/conversation:[--composer-padding:0.625rem] [--composer-max-height:24dvh]',
           compactInput && '[--composer-min-rows:1]',
           mini && dropActive && 'ring-2 ring-primary/40',
         )}
@@ -905,7 +905,7 @@ export function Composer({
               prediction.dismiss()
               pasteFiles(event)
             }}
-            className="px-3.5 leading-[1.5]"
+            className="px-3.5 leading-[1.5] placeholder:text-muted-foreground"
             render={<textarea ref={textareaRef} />}
           />
           {suggestion ? (

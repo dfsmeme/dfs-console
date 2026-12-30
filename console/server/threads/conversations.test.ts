@@ -398,6 +398,74 @@ describe('会话', () => {
     expect(ordered.map((event) => event.itemId)).toEqual(['msg:text:0', 'tool'])
   })
 
+  it('流式文字写完后只留首行和最终版：顺序、旧游标和别的条目不受影响，没写完的都留着', async () => {
+    const { thread, session } = await newThread()
+    vi.useFakeTimers()
+    const { sink } = session.ctx
+    const write = (id: string, text: string) => {
+      sink.item(id, { type: 'assistant', text, streaming: true }, true)
+      vi.advanceTimersByTime(TEXT_FLUSH_MS)
+    }
+    const command = { type: 'command', command: 'ls', output: '', exitCode: null, status: 'running' } as const
+    write('a', '一')
+    sink.item('cmd', command)
+    for (const output of ['1', '12', '123']) {
+      sink.item('cmd', { ...command, output }, true)
+      vi.advanceTimersByTime(TEXT_FLUSH_MS)
+    }
+    for (const text of ['一二', '一二三', '一二三四']) write('a', text)
+    write('open', '没')
+    write('open', '没写')
+    write('open', '没写完')
+    const rows = events(thread.id)
+    const cursors = rows.map((row) => row.seq)
+    const live: ThreadEvent[] = []
+    conversations.bus.subscribe(thread.id, (event) => live.push(event))
+    sink.item('cmd', { ...command, output: '1234', exitCode: 0, status: 'completed' })
+    sink.item('a', { type: 'assistant', text: '一二三四五', streaming: false })
+    const kept = events(thread.id)
+    const texts = (id: string) =>
+      kept.flatMap(({ itemId, data }) =>
+        itemId !== id ? [] : 'text' in data ? [data.text] : 'output' in data ? [data.output] : [],
+      )
+    expect(texts('a')).toEqual(['一', '一二三四五'])
+    expect(texts('cmd')).toEqual(['', '1', '1234'])
+    expect(texts('open')).toEqual(['没', '没写', '没写完'])
+    expect(rows.filter((row) => !['a', 'cmd'].includes(row.itemId))).toEqual(
+      kept.filter((row) => !['a', 'cmd'].includes(row.itemId)),
+    )
+    expect(conversations.store.backlog(thread.id, 0).map((row) => row.itemId)).toEqual(
+      expect.arrayContaining(['a', 'cmd', 'open']),
+    )
+    expect(
+      conversations.store
+        .threadItems(thread.id)
+        .slice(1)
+        .map((row) => row.itemId),
+    ).toEqual(['a', 'cmd', 'open'])
+    for (const seq of cursors) {
+      const replayed = conversations.store.backlog(thread.id, seq)
+      expect(replayed).toEqual(expect.arrayContaining(live))
+      expect(Math.max(...replayed.map((row) => row.seq))).toBe(live.at(-1)?.seq)
+    }
+  })
+
+  it('退出前没写完的中间行重启后照样能补发，之后也不去清', async () => {
+    const { thread, session } = await newThread()
+    vi.useFakeTimers()
+    for (const text of ['一', '一二', '一二三']) {
+      session.ctx.sink.item('a', { type: 'assistant', text, streaming: true }, true)
+      vi.advanceTimersByTime(TEXT_FLUSH_MS)
+    }
+    const rows = events(thread.id)
+    const next = make()
+    next.recover()
+    const { store } = next
+    expect(store.eventsAfter(thread.id, 0).slice(0, rows.length)).toEqual(rows)
+    expect(store.backlog(thread.id, 0).filter((row) => row.itemId === 'a')).toEqual([rows.at(-1)])
+    await next.shutdown()
+  })
+
   it('助手的循环不管有没有浏览器连着都写事件', async () => {
     const { thread, session } = await newThread()
     session.ctx.sink.item('cmd', {

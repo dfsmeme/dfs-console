@@ -30,6 +30,14 @@ const own = PluginManifest.parse({
   items: { ...board.items, uses: { path: 'api/uses', kinds: ['asset'], projects: 'own' } },
 })
 
+const follower = PluginManifest.parse({
+  ...base,
+  id: 'follower',
+  name: '镜头',
+  scope: 'project',
+  events: { path: 'api/events', items: ['board'] },
+})
+
 type Host = ItemUsesOptions['host']
 
 let db: ReturnType<typeof openDatabase>
@@ -97,8 +105,11 @@ function make(manifests: PluginManifest[], options: Partial<ItemUsesOptions> = {
         },
       }
     },
-    notify: async (event: HostEvent, wants: (id: string) => boolean) => {
-      events.push({ event, wants: manifests.map(({ id }) => id).filter(wants) })
+    notify: async (event: HostEvent, wants: (id: string, projectId: string | null) => boolean) => {
+      const told = manifests.flatMap(({ id }) =>
+        ['prj_a', 'prj_b'].filter((of) => wants(id, of)).map((of) => `${of}/${id}`),
+      )
+      events.push({ event, wants: told })
     },
   } as unknown as Host
   return new ItemUses({
@@ -160,8 +171,20 @@ describe('谁在用一样东西', () => {
 
   it('被用的东西变了只告诉用着它的插件', async () => {
     const uses = make([board, library])
-    await uses.changed('library')
-    await uses.changed('board')
-    expect(events).toEqual([{ event: { type: 'used-items-changed', kinds: ['asset'] }, wants: ['board'] }])
+    await uses.changed('library', null)
+    await uses.changed('board', 'prj_a')
+    expect(events).toEqual([
+      { event: { type: 'used-items-changed', kinds: ['asset'] }, wants: ['prj_a/board', 'prj_b/board'] },
+    ])
+  })
+
+  it('项目里的内容变了只告诉同一项目里跟着它的插件', async () => {
+    const uses = make([board, library, follower])
+    await uses.changed('board', 'prj_a')
+    await uses.changed('board', null)
+    await uses.changed('follower', 'prj_a')
+    expect(events).toEqual([
+      { event: { type: 'project-items-changed', projectId: 'prj_a', plugin: 'board' }, wants: ['prj_a/follower'] },
+    ])
   })
 })

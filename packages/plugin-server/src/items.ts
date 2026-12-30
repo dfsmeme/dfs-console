@@ -10,9 +10,9 @@ import {
   type ItemsResolved,
   type ItemUse,
   ItemUsesRequest,
-  PLUGIN_TOKEN_HEADER,
   type ProjectItem,
 } from '@dfs/contracts'
+import { HostApi } from './host-client.ts'
 
 export interface ItemsSource {
   kinds: (projectId: string) => Promise<ItemKindEntries[]> | ItemKindEntries[]
@@ -63,24 +63,15 @@ export interface ItemsNoticeOptions {
   delayMs?: number
 }
 
-export function itemsNotice({
-  hostUrl,
-  token,
-  projectId,
-  fetch: call = fetch,
-  delayMs = ITEMS_NOTICE_MS,
-}: ItemsNoticeOptions) {
+export function itemsNotice({ projectId, delayMs = ITEMS_NOTICE_MS, ...options }: ItemsNoticeOptions) {
+  const host = new HostApi(options)
   let timer: ReturnType<typeof setTimeout> | null = null
   return () => {
-    if (!hostUrl || !token || timer) return
+    if (!host.available || timer) return
     timer = setTimeout(() => {
       timer = null
-      void call(`${hostUrl}${HOST_ITEMS_CHANGED_PATH}`, {
-        method: 'POST',
-        headers: { [PLUGIN_TOKEN_HEADER]: token, 'content-type': 'application/json' },
-        body: JSON.stringify({ projectId }),
-        signal: AbortSignal.timeout(5000),
-      })
+      void host
+        .post(HOST_ITEMS_CHANGED_PATH, { projectId }, AbortSignal.timeout(5000))
         .then((res) => res.body?.cancel())
         .catch(() => {})
     }, delayMs)

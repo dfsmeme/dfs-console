@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { localized } from '@dfs/contracts'
-import { readAgentGuide, sectionsOf, toolListing } from '@dfs/plugin-server/test-agent'
+import { expectBilingualTools, readAgentGuide, sectionsOf } from '@dfs/plugin-server/test-agent'
 import { describe, expect, it } from 'vitest'
 import { PLUGIN_API_VERSION, STAGES } from '../shared/api.ts'
 import { verbatim } from './climb-plan.ts'
@@ -25,11 +25,7 @@ it('清单里的接口版本和代码里的一致', () => {
 })
 
 it('中英文工具的参数约束相同，说明不同，英文说明和参数中没有中文', () => {
-  const zh = toolListing('zh', toolsFor, mcpInstructions)
-  const en = toolListing('en', toolsFor, mcpInstructions)
-  expect(en.schema).toEqual(zh.schema)
-  expect(en.texts).not.toEqual(zh.texts)
-  expect([...en.texts, en.instructions].filter((text) => /[㐀-鿿　-〿！-｠]/.test(text))).toEqual([])
+  expectBilingualTools(toolsFor, mcpInstructions)
 })
 
 describe('分镜给助手的流程和目录、skill', () => {
@@ -103,12 +99,10 @@ describe('分镜给助手的流程和目录、skill', () => {
     for (const text of [mainUsage(), noMain(), noStyle()]) expect(text).toContain('『主风格和底线』')
     expect(noMain()).toContain('「挑风格」')
     expect(noStyle()).toContain('「挑风格」')
-    expect(notes).not.toMatch(/读了哪几章/)
   })
 
   it('回复怎么写照工作台的「做和停」，各处不再各写一遍读了哪几章', () => {
-    for (const text of [guide, mainUsage(), ...Object.values(skills)])
-      expect(text).not.toMatch(/回复里(照「风格」)?写(照用法)?读了哪几章/)
+    for (const text of [guide, mainUsage(), ...Object.values(skills)]) expect(text).not.toMatch(/读了哪几章/)
   })
 
   it('风格分三级，负责人对这一条的话高于风格的倾向；不再写风格只管长相、只用 GSAP', () => {

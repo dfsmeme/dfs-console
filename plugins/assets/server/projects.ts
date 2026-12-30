@@ -1,4 +1,5 @@
-import { HOST_PROJECTS_PATH, type HostProject, HostProjects, PLUGIN_TOKEN_HEADER } from '@dfs/contracts'
+import type { HostProject } from '@dfs/contracts'
+import { HostApi } from '@dfs/plugin-server/host-client'
 import type { ProjectLabel } from '../shared/api.ts'
 
 export const PROJECT_NAMES_TTL_MS = 15_000
@@ -26,7 +27,7 @@ export interface ProjectNamesOptions {
 
 export class ProjectNames {
   readonly #options: ProjectNamesOptions
-  readonly #fetch: typeof fetch
+  readonly #host: HostApi
   readonly #now: () => number
   #labels = new Map<string, ProjectLabel>()
   #dirs = new Map<string, string>()
@@ -36,29 +37,13 @@ export class ProjectNames {
 
   constructor(options: ProjectNamesOptions) {
     this.#options = options
-    this.#fetch = options.fetch ?? fetch
+    this.#host = new HostApi(options)
     this.#now = options.now ?? Date.now
-  }
-
-  async #fetchProjects() {
-    const { hostUrl, token } = this.#options
-    if (!hostUrl || !token) return null
-    try {
-      const res = await this.#fetch(`${hostUrl}${HOST_PROJECTS_PATH}`, {
-        headers: { [PLUGIN_TOKEN_HEADER]: token },
-        signal: AbortSignal.timeout(3000),
-      })
-      if (!res.ok) return null
-      const parsed = HostProjects.safeParse(await res.json())
-      return parsed.success ? parsed.data.projects : null
-    } catch {
-      return null
-    }
   }
 
   async #load() {
     const requestedAt = this.#now()
-    const projects = await this.#fetchProjects()
+    const projects = await this.#host.projects(3000).catch(() => null)
     this.#known = projects !== null
     if (!projects) return
     this.#labels = new Map(projects.map((project) => [project.id as string, projectLabel(project)]))

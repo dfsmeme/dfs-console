@@ -30,8 +30,10 @@ import { type AdoptAssets, type AdoptResult, newAssetIds } from '@dfs/plugin-ser
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { EventHub } from '@dfs/plugin-server/events'
 import type { LibraryClient } from '@dfs/plugin-server/host-client'
+import type { Op } from '@dfs/plugin-server/ops'
 import { OwnerLog } from '@dfs/plugin-server/owners'
 import { findProjectFile, readProjectEngine } from '@dfs/plugin-server/project-files'
+import { RevisionConflict } from '@dfs/plugin-server/project-store'
 import { isEmptyDiff, sameJsonValue } from '@dfs/plugin-server/records'
 import { type AgentTurn, mergeTurn } from '@dfs/plugin-server/turns'
 import {
@@ -52,11 +54,11 @@ import { panelSpans, shotTimeline } from '../shared/timeline.ts'
 import { contextText } from './agent-text/context.ts'
 import { assistantContext, type ContextNames, diffItems, diffSummary, rangeText } from './context-text.ts'
 import { serviceCopy } from './copy/service.ts'
-import { type Database, RevisionConflict, Store, type StoredList } from './db.ts'
+import { type Database, Store, type StoredList } from './db.ts'
 import type { FrameBlocks } from './frame-blocks.ts'
 import { EMPTY_FRAME_TEXT, frameDocument, frameRefs } from './frame-html.ts'
 import type { StoryboardClient, StylesClient } from './host-client.ts'
-import { applyOps, type Op, type OpsContext, stamped } from './ops.ts'
+import { applyOps, type OpsContext, stamped } from './ops.ts'
 import { placement } from './placement.ts'
 import { shotListProjectDelete } from './project-delete.ts'
 import { diffLists, listOf, ORDER_FIELDS, parseKey, recordsOf, reverse } from './records.ts'
@@ -131,6 +133,11 @@ function itemsOf(list: ShotList): { id: string; version: number }[] {
   return [...list.shots, ...list.motions].map(({ id, version }) => ({ id, version }))
 }
 
+export const WORDS_RETRY_MS = 15_000
+export const WANTED_MS = 40_000
+export const STORYBOARD_STALE_MS = 30_000
+export const STORYBOARD_RETRY_MS = [2000, 5000, 15_000, 30_000]
+
 export interface StoryboardView {
   brief: StoryboardBrief | null
   problem: string | null
@@ -145,6 +152,9 @@ export class Service {
   readonly #briefs = new Map<string, AssetBrief | null>()
   readonly #words = new Map<string, AssetWords>()
   #wordsChecked = Number.NEGATIVE_INFINITY
+  #wordsLoading = 0
+  #wordsTimer: ReturnType<typeof setTimeout> | null = null
+  #wantedAt = Number.NEGATIVE_INFINITY
   #placed?: { list: ShotList; brief: StoryboardBrief | null; result: ReturnType<typeof placement> } | undefined
 
   #libraryError: string | null = null
@@ -155,7 +165,12 @@ export class Service {
   #doc: StoredList | null = null
   #stamp = 0
   #names: Promise<void> = Promise.resolve()
-  #polling: ReturnType<typeof setInterval> | null = null
+  #refreshing: Promise<boolean> | null = null
+  #refreshNext: Promise<boolean> | null = null
+  #refreshedAt = Number.NEGATIVE_INFINITY
+  #retries = 0
+  #retryTimer: ReturnType<typeof setTimeout> | null = null
+  #stopped = false
 
   constructor(options: ServiceOptions) {
     this.#options = options
@@ -198,19 +213,32 @@ export class Service {
 
   readonly subscribe = this.#events.subscribe.bind(this.#events)
 
-  start(pollMs = 2000) {
+  start() {
     this.#refreshAssets()
     this.#names = this.#names.then(() => this.refreshEffects()).catch(() => {})
     void this.refreshStoryboard()
-    if (this.#options.storyboard.available && pollMs > 0) {
-      this.#polling = setInterval(() => void this.refreshStoryboard(), pollMs)
-      this.#polling.unref?.()
-    }
   }
 
   stop() {
-    if (this.#polling) clearInterval(this.#polling)
-    this.#polling = null
+    this.#stopped = true
+    this.#clearRetry()
+    if (this.#wordsTimer) clearTimeout(this.#wordsTimer)
+    this.#wordsTimer = null
+  }
+
+  #clearRetry() {
+    if (this.#retryTimer) clearTimeout(this.#retryTimer)
+    this.#retryTimer = null
+  }
+
+  #retryAfter(failed: boolean) {
+    this.#clearRetry()
+    if (!failed) this.#retries = 0
+    const delay = STORYBOARD_RETRY_MS[this.#retries]
+    if (!failed || delay === undefined || this.#stopped || !this.#options.storyboard.available) return
+    this.#retries += 1
+    this.#retryTimer = setTimeout(() => void this.refreshStoryboard(), delay)
+    this.#retryTimer.unref?.()
   }
 
   async whenIdle() {
@@ -242,19 +270,51 @@ export class Service {
     return this.#placed.result
   }
 
-  async #refreshWords() {
+  wanted() {
+    this.#wantedAt = this.#now()
+    this.#watchWords()
+  }
+
+  #watchWords() {
+    if (this.#wordsTimer || this.#wordsLoading || this.#stopped) return
+    if (this.#now() - this.#wantedAt > WANTED_MS) return
+    const missing = [...this.#wordAssets()].filter((id) => !this.#words.get(id)?.length)
+    if (!missing.length) return
+    const asked = missing.every((id) => this.#words.has(id))
+    const delay = asked ? Math.max(0, this.#wordsChecked + WORDS_RETRY_MS - this.#now()) : 0
+    this.#wordsTimer = setTimeout(() => {
+      this.#wordsTimer = null
+      if (this.#now() - this.#wantedAt > WANTED_MS) return
+      void this.#refreshWords()
+        .then((changed) => {
+          if (changed) this.#bump()
+        })
+        .catch(() => {})
+        .finally(() => this.#watchWords())
+    }, delay)
+    this.#wordsTimer.unref?.()
+  }
+
+  #wordAssets() {
     const starts = new Set(this.list.shots.flatMap((shot) => (shot.startText ? shot.lines.slice(0, 1) : [])))
-    const ids = new Set(
+    return new Set(
       this.#storyboard?.panels.flatMap((panel) =>
         panel.lines.flatMap((line) => (line.take && starts.has(line.id) ? [line.take.assetId] : [])),
       ),
     )
+  }
+
+  async #refreshWords() {
+    const ids = this.#wordAssets()
     for (const id of this.#words.keys()) if (!ids.has(id)) this.#words.delete(id)
-    const retry = this.#now() - this.#wordsChecked > 15000
+    const retry = this.#now() - this.#wordsChecked >= WORDS_RETRY_MS
     const needed = [...ids].filter((id) => !this.#words.has(id) || (retry && !this.#words.get(id)?.length))
     if (!needed.length) return false
     this.#wordsChecked = this.#now()
-    const results = await Promise.all(needed.map((id) => this.#options.library.words(id)))
+    this.#wordsLoading += 1
+    const results = await Promise.all(needed.map((id) => this.#options.library.words(id))).finally(() => {
+      this.#wordsLoading -= 1
+    })
     let changed = false
     needed.forEach((id, i) => {
       const words = results[i] ?? []
@@ -262,11 +322,35 @@ export class Service {
       if (words.length || !this.#words.has(id)) this.#words.set(id, words)
     })
     if (changed) this.#placed = undefined
+    this.#watchWords()
     return changed
   }
 
-  async refreshStoryboard() {
+  refreshStoryboard(): Promise<boolean> {
+    if (!this.#refreshing) {
+      this.#refreshing = this.#loadStoryboard().finally(() => {
+        this.#refreshing = null
+      })
+      return this.#refreshing
+    }
+    this.#refreshNext ??= this.#refreshing
+      .catch(() => false)
+      .then(() => {
+        this.#refreshNext = null
+        return this.refreshStoryboard()
+      })
+    return this.#refreshNext
+  }
+
+  refreshIfStale() {
+    this.wanted()
+    if (this.#now() - this.#refreshedAt > STORYBOARD_STALE_MS) void this.refreshStoryboard().catch(() => {})
+  }
+
+  async #loadStoryboard() {
+    this.#refreshedAt = this.#now()
     const answer = await this.#options.storyboard.brief()
+    this.#retryAfter(!answer.ok)
     const problem = answer.ok ? answer.brief.problem : answer.error
     let changed = problem !== this.#storyboardProblem
     this.#storyboardProblem = problem

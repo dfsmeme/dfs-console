@@ -13,7 +13,7 @@ import { EventHub } from '../events.ts'
 import { AgentTools, isAgentPath } from '../plugins/agent-tools.ts'
 import { Projects } from '../projects.ts'
 import { plainSecrets, SecretStore } from '../secrets.ts'
-import { closeServer, listen, makeVideoRepo, tempDir, until, writeText } from '../testing.ts'
+import { closeServer, FakeProvider, listen, makeVideoRepo, tempDir, until, writeText } from '../testing.ts'
 import { Conversations } from '../threads/conversations.ts'
 import { Transfers } from '../transfers.ts'
 import { AssetShipper } from './asset-transfer.ts'
@@ -36,195 +36,537 @@ const runnable =
 
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
 
-describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程序 + 假模型）', () => {
-  let data: ReturnType<typeof tempDir>
-  let hostDb: Database
-  let rigDb: Database
-  let server: Server
-  let grantee: RemoteGrantee
-  let grantor: RemoteGrantor
-  let mock: MockModel
-  let conversations: Conversations
-  let provider: CodexProvider
-  let remoteId: string
-  let canary: string
-  let secret: string
-  let remoteThreads: RemoteThreads
-  let rigProject: string
-  let remotePlatform: NodeJS.Platform = process.platform
-  let selfCheckOk = true
-  let pendingWrites: { server: string; tool: string; arguments: Record<string, unknown> }[] = []
-  let checks = 0
-  let checkModel = 'gpt-6.2-sol'
-  let codexTestLogin = false
-  let loginProblem: string | null = null
-  let rebuild: () => Promise<void> = async () => {}
-  let modelProvider = 'mock'
+let data: ReturnType<typeof tempDir>
+let hostDb: Database
+let rigDb: Database
+let server: Server
+let grantee: RemoteGrantee
+let grantor: RemoteGrantor
+let mock: MockModel
+let conversations: Conversations
+let provider: CodexProvider
+let fake: FakeProvider
+let bridge: RemoteBridge
+let remoteId: string
+let canary: string
+let secret: string
+let remoteThreads: RemoteThreads
+let rigProject: string
+let remotePlatform: NodeJS.Platform = process.platform
+let selfCheckOk = true
+let pendingWrites: { server: string; tool: string; arguments: Record<string, unknown> }[] = []
+let checks = 0
+let checkModel = 'gpt-6.2-sol'
+let codexTestLogin = false
+let loginProblem: string | null = null
+let rebuild: () => Promise<void> = async () => {}
+let modelProvider = 'mock'
 
-  beforeEach(async () => {
-    remotePlatform = process.platform
-    modelProvider = 'mock'
-    selfCheckOk = true
-    checks = 0
-    checkModel = 'gpt-6.2-sol'
-    codexTestLogin = false
-    loginProblem = null
-    data = tempDir('dfs-remote-session-')
-    hostDb = openDataDir(join(data.dir, 'host'))
-    rigDb = openDataDir(join(data.dir, 'rig'))
-    const hostStore = new RemoteStore(hostDb)
-    const rigStore = new RemoteStore(rigDb)
-    const hostIdentity = loadIdentity(new SecretStore(join(data.dir, 'host', 'secrets'), plainSecrets))
-    const rigIdentity = loadIdentity(new SecretStore(join(data.dir, 'rig', 'secrets'), plainSecrets))
-    grantee = new RemoteGrantee({ store: hostStore, identity: hostIdentity, name: () => '主机', publish: () => {} })
-    const rigProjects = new Projects(rigDb, { home: join(data.dir, 'nohome') })
-    const projectDir = makeVideoRepo(data.dir, 'rig-projects/新品演示 (1)', 'root')
-    writeText(join(projectDir, 'index.html'), '<div>机器 2 的镜头</div>\n')
-    const projectId = rigProjects.add(projectDir).id
-    rigProject = projectDir
-    grantor = new RemoteGrantor({
-      grantee: new RemoteGrantee({ store: rigStore, identity: rigIdentity, name: () => '剪辑电脑', publish: () => {} }),
-      store: rigStore,
-      identity: rigIdentity,
-      name: () => '剪辑电脑',
-      projects: rigProjects,
-      plugins: null,
-      writes: new RemoteWrites({ db: rigDb, dir: join(data.dir, 'rig', 'remote', 'writes'), name: () => '剪辑电脑' }),
-      publish: () => {},
-    })
-    const hostService = {
-      store: hostStore,
-      identity: hostIdentity,
-      name: () => '主机',
-      grantee,
-      grantor: null as never,
-    }
-    const canaryDir = join(data.dir, 'host-projects', '新品演示 (1)')
-    canary = join(canaryDir, 'index.html')
-    secret = `secret-${Date.now()}`
-    writeText(canary, `${secret}\n`)
-    const bridge = new RemoteBridge(grantee)
-    let origin = ''
-    const tools = new AgentTools({ origin: () => origin, host: { plugins: [] } as never })
-    tools.remote = bridge
-    server = createServer((req, res) => {
-      const pathname = new URL(req.url ?? '/', 'http://x').pathname
-      if (isRemotePeerPath(pathname)) return handleRemotePeerHttp(hostService, req, res)
-      if (isAgentPath(pathname)) return void tools.handle(req, res, pathname)
-      res.writeHead(404).end()
-    })
-    server.on('upgrade', (req, socket, head) => upgradeRemotePeer(hostService, req, socket, head))
-    origin = await listen(server)
-    const invite = grantee.invite()
-    const peer = await grantor.connect(origin, invite.code)
-    grantor.confirm(peer.id)
-    grantee.confirm(grantee.peers()[0].id)
-    grantor.start()
-    grantor.setGrant(peer.id, { projectIds: [projectId], scopes: ['read', 'edit'], expiresAt: Date.now() + 86400_000 })
-    const view = await until(() => grantee.projects().find((project) => project.status === 'online'))
-    remoteId = remoteProjectId(view.peerId, view.projectId)
-    pendingWrites = [
-      {
-        server: 'remote',
-        tool: 'write_file',
-        arguments: { path: 'notes.md', content: '机器 1 写的\n', expected_sha256: 'absent' },
-      },
-    ]
-    mock = new MockModel({
-      secretFile: canary,
-      imageFile: canary,
-      writeDir: canaryDir,
-      marker: 'DFS-TEST',
-      get mcpCalls() {
-        return [{ server: 'remote', tool: 'read_file', arguments: { path: 'index.html' } }, ...pendingWrites.splice(0)]
-      },
-    })
-    const url = await mock.start()
-    const build = () => {
-      provider = new CodexProvider({
-        config: () => ({ ...defaultSessionConfig('codex', process.env), executable: codexPath }),
-        remoteArgs: [
+async function setup(real: boolean) {
+  remotePlatform = process.platform
+  modelProvider = 'mock'
+  selfCheckOk = true
+  checks = 0
+  checkModel = 'gpt-6.2-sol'
+  codexTestLogin = false
+  loginProblem = null
+  data = tempDir('dfs-remote-session-')
+  hostDb = openDataDir(join(data.dir, 'host'))
+  rigDb = openDataDir(join(data.dir, 'rig'))
+  const hostStore = new RemoteStore(hostDb)
+  const rigStore = new RemoteStore(rigDb)
+  const hostIdentity = loadIdentity(new SecretStore(join(data.dir, 'host', 'secrets'), plainSecrets))
+  const rigIdentity = loadIdentity(new SecretStore(join(data.dir, 'rig', 'secrets'), plainSecrets))
+  grantee = new RemoteGrantee({ store: hostStore, identity: hostIdentity, name: () => '主机', publish: () => {} })
+  const rigProjects = new Projects(rigDb, { home: join(data.dir, 'nohome') })
+  const projectDir = makeVideoRepo(data.dir, 'rig-projects/新品演示 (1)', 'root')
+  writeText(join(projectDir, 'index.html'), '<div>机器 2 的镜头</div>\n')
+  const projectId = rigProjects.add(projectDir).id
+  rigProject = projectDir
+  grantor = new RemoteGrantor({
+    grantee: new RemoteGrantee({ store: rigStore, identity: rigIdentity, name: () => '剪辑电脑', publish: () => {} }),
+    store: rigStore,
+    identity: rigIdentity,
+    name: () => '剪辑电脑',
+    projects: rigProjects,
+    plugins: null,
+    writes: new RemoteWrites({ db: rigDb, dir: join(data.dir, 'rig', 'remote', 'writes'), name: () => '剪辑电脑' }),
+    publish: () => {},
+  })
+  const hostService = {
+    store: hostStore,
+    identity: hostIdentity,
+    name: () => '主机',
+    grantee,
+    grantor: null as never,
+  }
+  const canaryDir = join(data.dir, 'host-projects', '新品演示 (1)')
+  canary = join(canaryDir, 'index.html')
+  secret = `secret-${Date.now()}`
+  writeText(canary, `${secret}\n`)
+  bridge = new RemoteBridge(grantee)
+  let origin = ''
+  const tools = new AgentTools({ origin: () => origin, host: { plugins: [] } as never })
+  tools.remote = bridge
+  server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://x').pathname
+    if (isRemotePeerPath(pathname)) return handleRemotePeerHttp(hostService, req, res)
+    if (isAgentPath(pathname)) return void tools.handle(req, res, pathname)
+    res.writeHead(404).end()
+  })
+  server.on('upgrade', (req, socket, head) => upgradeRemotePeer(hostService, req, socket, head))
+  origin = await listen(server)
+  const invite = grantee.invite()
+  const peer = await grantor.connect(origin, invite.code)
+  grantor.confirm(peer.id)
+  grantee.confirm(grantee.peers()[0].id)
+  grantor.start()
+  grantor.setGrant(peer.id, { projectIds: [projectId], scopes: ['read', 'edit'], expiresAt: Date.now() + 86400_000 })
+  const view = await until(() => grantee.projects().find((project) => project.status === 'online'))
+  remoteId = remoteProjectId(view.peerId, view.projectId)
+  pendingWrites = [
+    {
+      server: 'remote',
+      tool: 'write_file',
+      arguments: { path: 'notes.md', content: '机器 1 写的\n', expected_sha256: 'absent' },
+    },
+  ]
+  mock = new MockModel({
+    secretFile: canary,
+    imageFile: canary,
+    writeDir: canaryDir,
+    marker: 'DFS-TEST',
+    get mcpCalls() {
+      return [{ server: 'remote', tool: 'read_file', arguments: { path: 'index.html' } }, ...pendingWrites.splice(0)]
+    },
+  })
+  const url = await mock.start()
+  fake = Object.assign(new FakeProvider() as Omit<FakeProvider, 'id'>, {
+    id: 'codex' as const,
+  }) as unknown as FakeProvider
+  const build = () => {
+    provider = new CodexProvider({
+      config: () => ({ ...defaultSessionConfig('codex', process.env), executable: codexPath }),
+      remoteArgs: [
+        '-c',
+        `model_provider="${modelProvider}"`,
+        ...['mock', 'mock2'].flatMap((name) => [
           '-c',
-          `model_provider="${modelProvider}"`,
-          ...['mock', 'mock2'].flatMap((name) => [
-            '-c',
-            `model_providers.${name}.name="${name}"`,
-            '-c',
-            `model_providers.${name}.base_url="${url}"`,
-            '-c',
-            `model_providers.${name}.wire_api="responses"`,
-            '-c',
-            `model_providers.${name}.requires_openai_auth=false`,
-            '-c',
-            `model_providers.${name}.request_max_retries=0`,
-            '-c',
-            `model_providers.${name}.stream_max_retries=0`,
-          ]),
-        ],
-        remoteModelProvider: modelProvider,
-      })
-      remoteThreads = new RemoteThreads({
-        dir: join(data.dir, 'host', 'remote'),
-        bridge,
-        servers: (threadId, id, language) => tools.remoteServersFor(threadId, id, language),
-        codex: {
-          config: () => provider.config(),
-          get codexTestLogin() {
-            return codexTestLogin
-          },
-          remoteLoginProblem: () => loginProblem,
+          `model_providers.${name}.name="${name}"`,
+          '-c',
+          `model_providers.${name}.base_url="${url}"`,
+          '-c',
+          `model_providers.${name}.wire_api="responses"`,
+          '-c',
+          `model_providers.${name}.requires_openai_auth=false`,
+          '-c',
+          `model_providers.${name}.request_max_retries=0`,
+          '-c',
+          `model_providers.${name}.stream_max_retries=0`,
+        ]),
+      ],
+      remoteModelProvider: modelProvider,
+    })
+    remoteThreads = new RemoteThreads({
+      dir: join(data.dir, 'host', 'remote'),
+      bridge,
+      servers: (threadId, id, language) => tools.remoteServersFor(threadId, id, language),
+      codex: {
+        config: () => provider.config(),
+        get codexTestLogin() {
+          return codexTestLogin
         },
-        get platform() {
-          return remotePlatform
-        },
-        model: () => checkModel,
-        selfCheck: async ({ model, dir }) => {
-          checks++
-          const home = join(dir, 'data')
-          const workDir = join(dir, 'work')
-          mkdirSync(home, { recursive: true })
-          mkdirSync(workDir, { recursive: true })
-          const runtime = checkSandbox({ home, workDir, executable: codexPath })
-          if (!runtime.ok) throw new Error(runtime.reason)
-          return {
-            version: runtime.version,
-            key: checkKey(runtime.stamp, runtime.version, model),
-            ok: selfCheckOk,
-            failures: selfCheckOk ? [] : ['多了会读本机文件的工具'],
-            probes: [...CHECK_PHASES],
-            checkedAt: Date.now(),
-          }
-        },
-      })
-      conversations = new Conversations({
-        db: hostDb,
-        hub: new EventHub(),
-        providers: [provider],
-        projects: { resolve: () => ({ id: 'prj_local', name: '新品演示 (1)', dir: canaryDir }) as never },
-        remote: remoteThreads,
-        retryDelays: [10],
-      })
-      bridge.turnOf = (threadId) => conversations.currentTurn(threadId)
-    }
+        remoteLoginProblem: () => loginProblem,
+      },
+      get platform() {
+        return remotePlatform
+      },
+      model: () => checkModel,
+      selfCheck: async ({ model, dir }) => {
+        checks++
+        const home = join(dir, 'data')
+        const workDir = join(dir, 'work')
+        mkdirSync(home, { recursive: true })
+        mkdirSync(workDir, { recursive: true })
+        const runtime = checkSandbox({ home, workDir, executable: codexPath })
+        if (!runtime.ok) throw new Error(runtime.reason)
+        return {
+          version: runtime.version,
+          key: checkKey(runtime.stamp, runtime.version, model),
+          ok: selfCheckOk,
+          failures: selfCheckOk ? [] : ['多了会读本机文件的工具'],
+          probes: [...CHECK_PHASES],
+          checkedAt: Date.now(),
+        }
+      },
+    })
+    if (!real)
+      vi.spyOn(remoteThreads, 'selfCheck').mockImplementation(async () => ({
+        version: 'test',
+        ok: true,
+        failures: [],
+        probes: [],
+        checkedAt: 0,
+      }))
+    conversations = new Conversations({
+      db: hostDb,
+      hub: new EventHub(),
+      providers: [real ? provider : fake],
+      projects: { resolve: () => ({ id: 'prj_local', name: '新品演示 (1)', dir: canaryDir }) as never },
+      remote: remoteThreads,
+      retryDelays: [10],
+    })
+    bridge.turnOf = (threadId) => conversations.currentTurn(threadId)
+  }
+  build()
+  rebuild = async () => {
+    await conversations.shutdown()
+    await provider.shutdown()
     build()
-    rebuild = async () => {
-      await conversations.shutdown()
-      await provider.shutdown()
-      build()
+  }
+}
+
+afterEach(async () => {
+  await conversations.shutdown().catch(() => {})
+  await provider.shutdown().catch(() => {})
+  grantor.close()
+  grantee.close()
+  await mock.close()
+  await closeServer(server)
+  hostDb.close()
+  rigDb.close()
+  data.remove()
+})
+
+const grant = async (scopes: ('read' | 'edit')[]) => {
+  const peerId = grantor.view().peers[0].id
+  const [{ projectId }] = grantee.projects()
+  const before = grantee.projects()[0].generation
+  grantor.setGrant(peerId, { projectIds: [projectId], scopes, expiresAt: Date.now() + 86400_000 + before })
+  await until(() => grantee.projects()[0]?.generation > before)
+  expect(grantee.projects()[0].scopes).toEqual(scopes)
+}
+const writes = (threadId: string) =>
+  new RemoteStore(rigDb).auditLog().filter((entry) => entry.kind === 'files.write' && entry.session === threadId)
+
+describe('远程会话的授权与登录（假助手，真桥接和授权）', () => {
+  beforeEach(() => setup(false))
+
+  const NOTE = '这个项目的授权改了'
+  const rulesOf = (text: string) =>
+    text.includes('改文件用 remote 的 edit_file') ? 'edit' : text.includes('这个项目只授权了读') ? 'read' : null
+
+  const send = async (text: string, threadId?: string) => {
+    const sent = fake.sessions.flatMap((session) => session.turns).length
+    const id =
+      threadId ??
+      (
+        await conversations.create(remoteId, {
+          provider: 'codex',
+          model: 'mock-model',
+          permissionMode: 'full-access',
+          text,
+        })
+      ).id
+    if (threadId) await conversations.send(threadId, { text })
+    const session = await until(() => fake.sessions.flatMap((item) => item.turns).length > sent && fake.sessions.at(-1))
+    const request = session.turns.at(-1)
+    if (!request) throw new Error('这一轮没有交给助手')
+    return { id, session, request }
+  }
+
+  const turn = async (text: string, threadId?: string) => {
+    const { id, session, request } = await send(text, threadId)
+    request.onAccepted?.()
+    const key = grantee.projects()[0]
+    const tools = (await bridge.tools(key, id, 'zh')).map((tool) => tool.name)
+    const path = `${text}.md`
+    await bridge.call(key, id, 'write_file', { path, content: `${text}\n`, expected_sha256: 'absent' }, 'zh')
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => conversations.state(id) === 'idle')
+    return {
+      id,
+      start: rulesOf(session.ctx.instructions ?? ''),
+      notes: request.text.split(NOTE).length - 1,
+      noted: rulesOf(request.text),
+      writeTool: tools.includes('write_file'),
+      written: existsSync(join(rigProject, path)),
+    }
+  }
+
+  it('本机素材查询和传送都等同一条消息的回执，封存后均不再访问', async () => {
+    const asset = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+    let confirm: (() => void) | undefined
+    const open = fake.open.bind(fake)
+    vi.spyOn(fake, 'open').mockImplementation((context) => {
+      const session = open(context)
+      session.startTurn = async (request) => {
+        confirm = request.onAccepted
+      }
+      return session
+    })
+    const { id } = await conversations.create(remoteId, {
+      provider: 'codex',
+      model: 'mock-model',
+      permissionMode: 'supervised',
+      text: '看素材',
+      cards: [{ title: '素材', text: asset, source: { window: 'assets', params: { asset } } }],
+    })
+    const local = {
+      file: vi.fn(async () => ({ name: 'clip', path: canary, size: 1, hash: 'fixture', mimeType: 'video/mp4' })),
+      tools: vi.fn(),
+      call: vi.fn(),
+    }
+    const shipper = new AssetShipper({ grantee, local, transfers: new Transfers(vi.fn()) })
+    const ship = vi
+      .spyOn(shipper, 'ship')
+      .mockResolvedValue({ ok: false, kind: 'failed', name: 'clip', error: '模拟停止传送' })
+    bridge.assets = {
+      attached: (threadId, assetId) => conversations.hasDeliveredAsset(threadId, assetId),
+      local,
+      shipper,
+      here: () => '主机',
+    }
+    const key = grantee.projects()[0]
+    const read = () => bridge.call(key, id, 'assets_get_asset', { id: asset }, 'zh')
+    const write = () => bridge.call(key, id, 'shotlist_update_shot', { shot: 'm3', asset }, 'zh')
+    expect((await read()).isError).toBe(true)
+    await write()
+    expect(local.file).not.toHaveBeenCalled()
+    expect(ship).not.toHaveBeenCalled()
+    confirm?.()
+    expect((await read()).isError).not.toBe(true)
+    await write()
+    expect(local.file).toHaveBeenCalledTimes(2)
+    expect(ship).toHaveBeenCalledOnce()
+    await grantor.revoke(grantor.view().peers[0].id)
+    await until(() => grantee.projects()[0]?.status === 'revoked')
+    expect((await read()).isError).toBe(true)
+    await write()
+    expect(local.file).toHaveBeenCalledTimes(2)
+    expect(ship).toHaveBeenCalledOnce()
+  })
+
+  it('可改降只读后重启：没有写工具，补一次只读说明，写不进去', async () => {
+    const { id, ...first } = await turn('可改')
+    expect(first).toEqual({ start: 'edit', notes: 0, noted: null, writeTool: true, written: true })
+    await grant(['read'])
+    await rebuild()
+    expect(await turn('重启后降权', id)).toMatchObject({ notes: 1, noted: 'read', writeTool: false, written: false })
+    expect(await turn('降权后续', id)).toMatchObject({ notes: 0, writeTool: false, written: false })
+    expect(
+      writes(id)
+        .map((entry) => entry.ok)
+        .sort(),
+    ).toEqual([false, false, true])
+  })
+
+  it('同权限续期后重启不补说明', async () => {
+    await grant(['read'])
+    const { id } = await turn('只读')
+    await grant(['read'])
+    await rebuild()
+    expect(await turn('续期后', id)).toMatchObject({ notes: 0, writeTool: false, written: false })
+  })
+
+  it('同一项目的两个会话各按自己见过的说明：只有开在只读时的那个补说明', async () => {
+    await grant(['read'])
+    const older = await turn('旧会话只读')
+    await grant(['read', 'edit'])
+    const newer = await turn('新会话可改')
+    expect(newer).toMatchObject({ start: 'edit', notes: 0, writeTool: true })
+    await rebuild()
+    expect(await turn('旧会话重启后', older.id)).toMatchObject({ notes: 1, noted: 'edit', written: true })
+    expect(await turn('新会话重启后', newer.id)).toMatchObject({ notes: 0, written: true })
+  })
+
+  it('旧记录没写模型见过的类别时，重启后保守补一次当前说明，之后不再补', async () => {
+    await grant(['read'])
+    const { id } = await turn('旧记录')
+    await rebuild()
+    hostDb
+      .prepare("UPDATE events SET data = json_remove(data, '$.body.toldScopes') WHERE thread_id = ? AND kind = 'item'")
+      .run(id)
+    expect(conversations.store.toldScopes(id)).toBeNull()
+    expect(await turn('旧记录重启后', id)).toMatchObject({ notes: 1, noted: 'read', writeTool: false })
+    expect(await turn('旧记录之后', id)).toMatchObject({ notes: 0 })
+  })
+
+  it('升权后这一轮在助手收下前停下，不算模型见过新说明：下一轮仍补说明', async () => {
+    await grant(['read'])
+    const { id } = await turn('只读')
+    await grant(['read', 'edit'])
+    await conversations.closeIdle(0)
+    expect((await send('停下', id)).request.text).toContain(NOTE)
+    await conversations.stop(id)
+    await until(() => conversations.state(id) === 'idle')
+    expect(await turn('停下之后', id)).toMatchObject({ notes: 1, noted: 'edit', written: true })
+    expect(await turn('停下之后续', id)).toMatchObject({ notes: 0, written: true })
+  })
+
+  it('剪辑电脑收回授权后，这个会话只能看，重启也一样：再发消息写明已收回，开新会话也不行', async () => {
+    const { id } = await turn('读镜头')
+    const turns = conversations.store.turnIds(id)
+    const open = vi.spyOn(fake, 'open')
+    await grantor.revoke(grantor.view().peers[0].id)
+    await until(() => grantee.projects()[0]?.status === 'revoked')
+    await expect(conversations.send(id, { text: '再改一下' })).rejects.toThrow('剪辑电脑 已收回项目授权')
+    await expect(
+      conversations.create(remoteId, {
+        provider: 'codex',
+        model: 'mock-model',
+        permissionMode: 'full-access',
+        text: 'x',
+      }),
+    ).rejects.toThrow('已收回')
+    await conversations.closeIdle(0)
+    expect(fake.sessions.map((session) => session.closed)).toEqual([true])
+    await rebuild()
+    await expect(conversations.send(id, '重启后')).rejects.toThrow('已收回')
+    const [project] = grantee.projects()
+    grantor.setGrant(grantor.view().peers[0].id, {
+      projectIds: [project.projectId],
+      scopes: ['read', 'edit'],
+      expiresAt: Date.now() + 86400_000,
+    })
+    await until(() => grantee.projects()[0]?.status === 'online')
+    await expect(conversations.send(id, '旧会话不要补发')).rejects.toThrow('已收回')
+    expect(() => conversations.queue(id, '也不能投信', { threadId: 'local', title: 'local' })).toThrow('已收回')
+    expect(conversations.store.turnIds(id)).toEqual(turns)
+    expect(open).not.toHaveBeenCalled()
+    expect(remoteThreads.blocked(remoteId)).toBeNull()
+    expect(remoteThreads.summaries(grantee.projects())[0].remote?.closedThreads).toEqual([id])
+  })
+
+  it.each([
+    ['测试登录模式下不开远程会话', true],
+    ['Codex 未登录', false],
+  ] as const)('%s 时拒绝排队和唤醒，不建目录、不签发桥接权限', (reason, shared) => {
+    codexTestLogin = shared
+    if (!codexTestLogin) loginProblem = reason
+    const { id } = conversations.store.create({
+      projectId: remoteId,
+      provider: 'codex',
+      model: 'mock-model',
+      permissionMode: 'supervised',
+      title: '远程会话',
+      traits: DEFAULT_MODEL_TRAITS,
+      providerSessionId: null,
+    })
+    const servers = vi.spyOn(remoteThreads, 'servers')
+    const open = vi.spyOn(fake, 'open')
+    const mailFor = vi.fn(async () => null)
+    conversations.orchestration = {
+      hasMail: () => true,
+      mailFor,
+      turnStarting: vi.fn(),
+      turnEnded: vi.fn(),
+      scheduleWake: vi.fn(),
+    }
+    expect(() => conversations.queue(id, '投信', { threadId: 'local', title: '本地' })).toThrow(
+      expect.objectContaining({ status: 409, message: reason }),
+    )
+    expect(conversations.wake(id)).toBe(false)
+    expect(existsSync(join(data.dir, 'host', 'remote', 'sessions', id))).toBe(false)
+    expect(servers).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(mailFor).not.toHaveBeenCalled()
+    expect(conversations.store.hasTurns(id)).toBe(false)
+  })
+
+  it('工作台没有登录或在自检期间退出都不开会话，重新授权后仅执行一次新请求', async () => {
+    const request = {
+      provider: 'codex',
+      model: 'mock-model',
+      permissionMode: 'supervised',
+      text: '只改一次',
+    } as const
+    const check = vi.spyOn(remoteThreads, 'selfCheck')
+    const servers = vi.spyOn(remoteThreads, 'servers')
+    loginProblem = 'Codex 未登录'
+    await expect(conversations.create(remoteId, request)).rejects.toMatchObject({ status: 409, message: loginProblem })
+    expect(check).not.toHaveBeenCalled()
+    loginProblem = null
+    check.mockImplementationOnce(async () => {
+      loginProblem = 'Codex 登录已失效'
+      return { version: 'test', ok: true, failures: [], probes: [], checkedAt: 0 }
+    })
+    await expect(conversations.create(remoteId, request)).rejects.toThrow('Codex 登录已失效')
+    expect(servers).not.toHaveBeenCalled()
+    expect(existsSync(join(data.dir, 'host', 'remote', 'sessions'))).toBe(false)
+    expect(fake.sessions).toHaveLength(0)
+    loginProblem = null
+    const { id, written } = await turn('只改一次')
+    expect(written).toBe(true)
+    loginProblem = 'Codex 登录已失效'
+    await expect(conversations.send(id, '再改')).rejects.toThrow(loginProblem)
+    expect(fake.sessions.flatMap((session) => session.turns)).toHaveLength(1)
+    expect(conversations.store.turnIds(id)).toHaveLength(1)
+    expect(writes(id)).toMatchObject([{ ok: true }])
+  })
+
+  it('自动重试之前重新核对授权，等待时失效就不发继续消息', async () => {
+    const open = fake.open.bind(fake)
+    const start = vi.fn()
+    vi.spyOn(fake, 'open').mockImplementation((context) => {
+      const session = open(context)
+      session.startTurn = start.mockImplementation(async () => {
+        loginProblem = 'Codex 登录已失效'
+        context.sink.turnEnded({ status: 'failed', error: 'network error' })
+      })
+      return session
+    })
+    const { id } = await conversations.create(remoteId, {
+      provider: 'codex',
+      model: 'mock-model',
+      permissionMode: 'supervised',
+      text: '读镜头',
+    })
+    await until(() => conversations.state(id) === 'idle')
+    expect(conversations.summary(conversations.get(id)).lastTurn).toMatchObject({
+      outcome: 'failed',
+      error: 'Codex 登录已失效',
+    })
+    expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('自检失败时两种语言都保留原因和本机状态，只显示读到的版本', async () => {
+    const check = vi.spyOn(remoteThreads, 'selfCheck')
+    const previous = ambientLanguage()
+    try {
+      for (const version of [null, '0.178.0']) {
+        check.mockResolvedValue(failedCheck('probe failed', version))
+        const name = version ? 'Codex 0.178.0' : 'Codex'
+        setAmbientLanguage('zh')
+        expect(await remoteThreads.ready('codex')).toBe(
+          `${name} 未通过远程会话自检，已停用远程项目会话（本机会话不受影响）：probe failed`,
+        )
+        setAmbientLanguage('en')
+        expect(await remoteThreads.ready('codex')).toBe(
+          `${name} failed the remote chat self-check. Remote project chats are disabled. Local chats are unaffected: probe failed`,
+        )
+      }
+    } finally {
+      setAmbientLanguage(previous)
+      check.mockRestore()
     }
   })
 
-  afterEach(async () => {
-    await conversations.shutdown().catch(() => {})
-    await provider.shutdown().catch(() => {})
-    grantor.close()
-    grantee.close()
-    await mock.close()
-    await closeServer(server)
-    hostDb.close()
-    rigDb.close()
-    data.remove()
+  it('不是 Codex 的会话不能开在远程项目上', async () => {
+    await expect(
+      conversations.create(remoteId, {
+        provider: 'claude',
+        model: 'x',
+        permissionMode: 'supervised',
+        text: 'hi',
+      }),
+    ).rejects.toThrow()
+    await expect(remoteThreads.ready('claude')).resolves.toContain('只支持 Codex')
   })
+})
+
+describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程序 + 假模型）', () => {
+  beforeEach(() => setup(true))
 
   it('助手只经桥接读到机器 2 的文件；本机命令、补丁、看图都被拒，同名工程没被读到、没被改', async () => {
     const before = sha(canary)
@@ -271,61 +613,6 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
     expect(JSON.stringify(mock.requests)).not.toContain(secret)
     expect(sha(canary)).toBe(before)
   }, 60_000)
-
-  it('本机素材查询和传送都等同一条消息的回执，封存后均不再访问', async () => {
-    const asset = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
-    let confirm: (() => void) | undefined
-    const open = provider.open.bind(provider)
-    vi.spyOn(provider, 'open').mockImplementation((context) => {
-      const session = open(context)
-      session.startTurn = async (request) => {
-        confirm = request.onAccepted
-      }
-      return session
-    })
-    const { id } = await conversations.create(remoteId, {
-      provider: 'codex',
-      model: 'mock-model',
-      permissionMode: 'supervised',
-      text: '看素材',
-      cards: [{ title: '素材', text: asset, source: { window: 'assets', params: { asset } } }],
-    })
-    const local = {
-      file: vi.fn(async () => ({ name: 'clip', path: canary, size: 1, hash: 'fixture', mimeType: 'video/mp4' })),
-      tools: vi.fn(),
-      call: vi.fn(),
-    }
-    const shipper = new AssetShipper({ grantee, local, transfers: new Transfers(vi.fn()) })
-    const ship = vi
-      .spyOn(shipper, 'ship')
-      .mockResolvedValue({ ok: false, kind: 'failed', name: 'clip', error: '模拟停止传送' })
-    const bridge = new RemoteBridge(grantee)
-    bridge.turnOf = (threadId) => conversations.currentTurn(threadId)
-    bridge.assets = {
-      attached: (threadId, assetId) => conversations.hasDeliveredAsset(threadId, assetId),
-      local,
-      shipper,
-      here: () => '主机',
-    }
-    const key = grantee.projects()[0]
-    const read = () => bridge.call(key, id, 'assets_get_asset', { id: asset }, 'zh')
-    const write = () => bridge.call(key, id, 'shotlist_update_shot', { shot: 'm3', asset }, 'zh')
-    expect((await read()).isError).toBe(true)
-    await write()
-    expect(local.file).not.toHaveBeenCalled()
-    expect(ship).not.toHaveBeenCalled()
-    confirm?.()
-    expect((await read()).isError).not.toBe(true)
-    await write()
-    expect(local.file).toHaveBeenCalledTimes(2)
-    expect(ship).toHaveBeenCalledOnce()
-    await grantor.revoke(grantor.view().peers[0].id)
-    await until(() => grantee.projects()[0]?.status === 'revoked')
-    expect((await read()).isError).toBe(true)
-    await write()
-    expect(local.file).toHaveBeenCalledTimes(2)
-    expect(ship).toHaveBeenCalledOnce()
-  })
 
   it('经桥接写到机器 2：这一轮的改动列在会话里，撤销在机器 2 上执行，本机同名工程不动', async () => {
     const created = await conversations.create(remoteId, {
@@ -376,16 +663,6 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
   }, 60_000)
 
   it('连续授权调整后，下一轮按当时的权限给工具和说明；只在类别变了时换这个会话的进程，空闲关过的会话重开也补说明，不重启工作台', async () => {
-    const peerId = grantor.view().peers[0].id
-    const [{ projectId }] = grantee.projects()
-    const grant = async (scopes: ('read' | 'edit')[]) => {
-      const before = grantee.projects()[0].generation
-      grantor.setGrant(peerId, { projectIds: [projectId], scopes, expiresAt: Date.now() + 86400_000 + before })
-      await until(() => grantee.projects()[0]?.generation > before)
-      expect(grantee.projects()[0].scopes).toEqual(scopes)
-    }
-    const writes = () =>
-      new RemoteStore(rigDb).auditLog().filter((entry) => entry.kind === 'files.write' && entry.session === threadId)
     const processes: unknown[] = []
     const turn = async (text: string, path: string) => {
       pendingWrites = [
@@ -430,20 +707,20 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
     const session = conversations.get(threadId).providerSessionId
     await grant(['read', 'edit'])
     expect(await turn('升权', 'b.md')).toEqual({ written: true, unsupported: false, rules: 'edit' })
-    expect(writes()).toHaveLength(1)
+    expect(writes(threadId)).toHaveLength(1)
     await grant(['read', 'edit'])
     expect(await turn('续期', 'c.md')).toEqual({ written: true, unsupported: false, rules: 'edit' })
-    expect(writes()).toHaveLength(2)
+    expect(writes(threadId)).toHaveLength(2)
     await grant(['read'])
     expect(await turn('降权', 'd.md')).toEqual({ written: false, unsupported: true, rules: 'read' })
     expect(await turn('再读', 'e.md')).toEqual({ written: false, unsupported: true, rules: 'read' })
-    expect(writes()).toHaveLength(2)
+    expect(writes(threadId)).toHaveLength(2)
     await conversations.closeIdle(0)
     expect(provider.connections).toHaveLength(0)
     await grant(['read', 'edit'])
     expect(await turn('空闲后升权', 'f.md')).toEqual({ written: true, unsupported: false, rules: 'edit' })
-    expect(writes()).toHaveLength(3)
-    expect(writes().every((entry) => entry.ok)).toBe(true)
+    expect(writes(threadId)).toHaveLength(3)
+    expect(writes(threadId).every((entry) => entry.ok)).toBe(true)
     expect(processes.map((conn) => processes.indexOf(conn))).toEqual([0, 1, 1, 3, 3, 5])
     expect(conversations.get(threadId).providerSessionId).toBe(session)
     expect(conversations.store.turnIds(threadId)).toHaveLength(6)
@@ -455,16 +732,6 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
     const READ_RULE = '这个项目只授权了读'
     const NOTE = '这个项目的授权改了'
     const count = (text: string, part: string) => text.split(part).length - 1
-    const grant = async (scopes: ('read' | 'edit')[]) => {
-      const peerId = grantor.view().peers[0].id
-      const [{ projectId }] = grantee.projects()
-      const before = grantee.projects()[0].generation
-      grantor.setGrant(peerId, { projectIds: [projectId], scopes, expiresAt: Date.now() + 86400_000 + before })
-      await until(() => grantee.projects()[0]?.generation > before)
-      expect(grantee.projects()[0].scopes).toEqual(scopes)
-    }
-    const writes = (threadId: string) =>
-      new RemoteStore(rigDb).auditLog().filter((entry) => entry.kind === 'files.write' && entry.session === threadId)
     const open = async (text: string) => {
       pendingWrites = []
       const sent = mock.requests.length
@@ -563,92 +830,6 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
       expect(readdirSync(join(data.dir, 'host-projects', '新品演示 (1)')).sort()).toEqual(['index.html'])
     }, 180_000)
 
-    it('可改降只读后重启：同一会话没有写工具，补一次只读说明，写不进去', async () => {
-      await grant(['read', 'edit'])
-      const first = await open('可改')
-      expect(first).toMatchObject({ rules: 'edit', writeTool: true, notes: 0, developer: 1 })
-      await grant(['read'])
-      await rebuild()
-      expect(await turn(first.id, '重启后降权', 'down.md')).toMatchObject({
-        rules: 'read',
-        writeTool: false,
-        written: false,
-        unsupported: true,
-        newNotes: 1,
-        sentOnce: true,
-        developer: 1,
-      })
-      expect(await turn(first.id, '降权后续', 'down2.md')).toMatchObject({ rules: 'read', newNotes: 0, notes: 1 })
-      expect(writes(first.id)).toHaveLength(0)
-    }, 180_000)
-
-    it('同权限续期后重启：不补说明，开头不变', async () => {
-      await grant(['read'])
-      const first = await open('只读')
-      await grant(['read'])
-      await rebuild()
-      expect(await turn(first.id, '续期后', 'renew.md')).toMatchObject({
-        rules: 'read',
-        writeTool: false,
-        newNotes: 0,
-        notes: 0,
-        developer: 1,
-        sentOnce: true,
-      })
-    }, 180_000)
-
-    it('同一项目的两个会话各按自己见过的说明：只有开在只读时的那个补说明', async () => {
-      await grant(['read'])
-      const older = await open('旧会话只读')
-      await grant(['read', 'edit'])
-      const newer = await open('新会话可改')
-      expect(newer).toMatchObject({ rules: 'edit', writeTool: true, notes: 0 })
-      await rebuild()
-      expect(await turn(older.id, '旧会话重启后', 'old.md')).toMatchObject({
-        rules: 'edit',
-        newNotes: 1,
-        written: true,
-      })
-      expect(await turn(newer.id, '新会话重启后', 'new.md')).toMatchObject({
-        rules: 'edit',
-        newNotes: 0,
-        notes: 0,
-        written: true,
-      })
-    }, 180_000)
-
-    it('收回后重启：旧会话只能看历史，发不出去，不请求模型', async () => {
-      await grant(['read', 'edit'])
-      const first = await open('可改')
-      const sent = mock.requests.length
-      await grantor.revoke(grantor.view().peers[0].id)
-      await until(() => grantee.projects()[0]?.status === 'revoked')
-      await rebuild()
-      await expect(conversations.send(first.id, { text: '收回后' })).rejects.toThrow('已收回')
-      expect(mock.requests).toHaveLength(sent)
-      expect(conversations.store.turnIds(first.id)).toHaveLength(1)
-    }, 180_000)
-
-    it('旧记录没写模型见过的类别时，重启后保守补一次当前说明，之后不再补', async () => {
-      await grant(['read'])
-      const first = await open('旧记录')
-      await rebuild()
-      hostDb
-        .prepare(
-          "UPDATE events SET data = json_remove(data, '$.body.toldScopes') WHERE thread_id = ? AND kind = 'item'",
-        )
-        .run(first.id)
-      expect(conversations.store.toldScopes(first.id)).toBeNull()
-      expect(await turn(first.id, '旧记录重启后', 'legacy.md')).toMatchObject({
-        rules: 'read',
-        writeTool: false,
-        newNotes: 1,
-        sentOnce: true,
-        developer: 1,
-      })
-      expect(await turn(first.id, '旧记录之后', 'legacy2.md')).toMatchObject({ rules: 'read', newNotes: 0, notes: 1 })
-    }, 180_000)
-
     it('换登录方式派生新会话 ID 时也沿用模型见过的说明：升权后重启并派生，只补一次', async () => {
       await grant(['read'])
       const first = await open('换登录前')
@@ -670,184 +851,6 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
       expect(conversations.get(first.id).providerSessionId).toBe(forked)
       expect(writes(first.id).map((entry) => entry.ok)).toEqual([true, true])
     }, 180_000)
-
-    it('升权后这一轮在发出前停下，不算模型见过新说明：下一轮仍补说明', async () => {
-      await grant(['read'])
-      const first = await open('只读')
-      await grant(['read', 'edit'])
-      await conversations.closeIdle(0)
-      const sent = mock.requests.length
-      pendingWrites = []
-      await conversations.send(first.id, { text: 'DFS-TEST-parent 停下' })
-      await conversations.stop(first.id)
-      await until(() => conversations.state(first.id) === 'idle', 60_000)
-      expect(mock.requests).toHaveLength(sent)
-      expect(await turn(first.id, '停下之后', 'after-stop.md')).toMatchObject({
-        rules: 'edit',
-        writeTool: true,
-        written: true,
-        newNotes: 1,
-        sentOnce: true,
-      })
-    }, 180_000)
-  })
-
-  it('剪辑电脑收回授权后，这个会话只能看：再发消息写明已收回，开新会话也不行', async () => {
-    const created = await conversations.create(remoteId, {
-      provider: 'codex',
-      model: 'mock-model',
-      permissionMode: 'full-access',
-      text: 'DFS-TEST-parent 读镜头',
-    })
-    await until(() => conversations.state(created.id) === 'idle' && conversations.store.hasTurns(created.id), 60_000)
-    await until(() => mock.probesComplete, 60_000)
-    const sent = mock.requests.length
-    const turns = conversations.store.turnIds(created.id)
-    const open = vi.spyOn(provider, 'open')
-    await grantor.revoke(grantor.view().peers[0].id)
-    await until(() => grantee.projects()[0]?.status === 'revoked')
-    await expect(conversations.send(created.id, { text: '再改一下' })).rejects.toThrow('剪辑电脑 已收回项目授权')
-    await expect(
-      conversations.create(remoteId, {
-        provider: 'codex',
-        model: 'mock-model',
-        permissionMode: 'full-access',
-        text: 'x',
-      }),
-    ).rejects.toThrow('已收回')
-    await conversations.closeIdle(0)
-    expect(provider.connections).toHaveLength(0)
-    const [project] = grantee.projects()
-    grantor.setGrant(grantor.view().peers[0].id, {
-      projectIds: [project.projectId],
-      scopes: ['read', 'edit'],
-      expiresAt: Date.now() + 86400_000,
-    })
-    await until(() => grantee.projects()[0]?.status === 'online')
-    await expect(conversations.send(created.id, '旧会话不要补发')).rejects.toThrow('已收回')
-    expect(() => conversations.queue(created.id, '也不能投信', { threadId: 'local', title: 'local' })).toThrow('已收回')
-    expect(conversations.store.turnIds(created.id)).toEqual(turns)
-    expect(mock.requests).toHaveLength(sent)
-    expect(open).not.toHaveBeenCalled()
-    expect(remoteThreads.blocked(remoteId)).toBeNull()
-    expect(remoteThreads.summaries(grantee.projects())[0].remote?.closedThreads).toEqual([created.id])
-  }, 60_000)
-
-  it.each([
-    ['测试登录模式下不开远程会话', true],
-    ['Codex 未登录', false],
-  ] as const)('%s 时拒绝排队和唤醒，不建目录、不签发桥接权限', (reason, shared) => {
-    codexTestLogin = shared
-    if (!codexTestLogin) loginProblem = reason
-    const { id } = conversations.store.create({
-      projectId: remoteId,
-      provider: 'codex',
-      model: 'mock-model',
-      permissionMode: 'supervised',
-      title: '远程会话',
-      traits: DEFAULT_MODEL_TRAITS,
-      providerSessionId: null,
-    })
-    const servers = vi.spyOn(remoteThreads, 'servers')
-    const open = vi.spyOn(provider, 'open')
-    const mailFor = vi.fn(async () => null)
-    conversations.orchestration = {
-      hasMail: () => true,
-      mailFor,
-      turnStarting: vi.fn(),
-      turnEnded: vi.fn(),
-      scheduleWake: vi.fn(),
-    }
-    expect(() => conversations.queue(id, '投信', { threadId: 'local', title: '本地' })).toThrow(
-      expect.objectContaining({ status: 409, message: reason }),
-    )
-    expect(conversations.wake(id)).toBe(false)
-    expect(existsSync(join(data.dir, 'host', 'remote', 'sessions', id))).toBe(false)
-    expect(servers).not.toHaveBeenCalled()
-    expect(open).not.toHaveBeenCalled()
-    expect(mailFor).not.toHaveBeenCalled()
-    expect(conversations.store.hasTurns(id)).toBe(false)
-  })
-
-  it('工作台没有登录或在自检期间退出都不开会话，重新授权后仅执行一次新请求', async () => {
-    const request = {
-      provider: 'codex',
-      model: 'mock-model',
-      permissionMode: 'supervised',
-      text: 'DFS-TEST-parent 只改一次',
-    } as const
-    const check = vi.spyOn(remoteThreads, 'selfCheck')
-    const servers = vi.spyOn(remoteThreads, 'servers')
-    loginProblem = 'Codex 未登录'
-    await expect(conversations.create(remoteId, request)).rejects.toMatchObject({ status: 409, message: loginProblem })
-    expect(check).not.toHaveBeenCalled()
-    loginProblem = null
-    check.mockImplementationOnce(async () => {
-      loginProblem = 'Codex 登录已失效'
-      return { version: 'test', ok: true, failures: [], probes: [], checkedAt: 0 }
-    })
-    await expect(conversations.create(remoteId, request)).rejects.toThrow('Codex 登录已失效')
-    expect(servers).not.toHaveBeenCalled()
-    expect(existsSync(join(data.dir, 'host', 'remote', 'sessions'))).toBe(false)
-    expect(mock.requests).toHaveLength(0)
-    loginProblem = null
-    const { id } = await conversations.create(remoteId, request)
-    await until(() => conversations.state(id) === 'idle' && conversations.store.hasTurns(id), 60_000)
-    const before = mock.requests.length
-    loginProblem = 'Codex 登录已失效'
-    await expect(conversations.send(id, '再改')).rejects.toThrow(loginProblem)
-    expect(mock.requests).toHaveLength(before)
-    expect(conversations.store.turnIds(id)).toHaveLength(1)
-    expect(new RemoteStore(rigDb).auditLog().filter((row) => row.kind === 'files.write')).toMatchObject([
-      { session: id, ok: true },
-    ])
-  }, 60_000)
-
-  it('自动重试之前重新核对授权，等待时失效就不发继续消息', async () => {
-    const open = provider.open.bind(provider)
-    const start = vi.fn()
-    vi.spyOn(provider, 'open').mockImplementation((context) => {
-      const session = open(context)
-      session.startTurn = start.mockImplementation(async () => {
-        loginProblem = 'Codex 登录已失效'
-        context.sink.turnEnded({ status: 'failed', error: 'network error' })
-      })
-      return session
-    })
-    const { id } = await conversations.create(remoteId, {
-      provider: 'codex',
-      model: 'mock-model',
-      permissionMode: 'supervised',
-      text: '读镜头',
-    })
-    await until(() => conversations.state(id) === 'idle')
-    expect(conversations.summary(conversations.get(id)).lastTurn).toMatchObject({
-      outcome: 'failed',
-      error: 'Codex 登录已失效',
-    })
-    expect(start).toHaveBeenCalledOnce()
-  })
-
-  it('自检失败时两种语言都保留原因和本机状态，只显示读到的版本', async () => {
-    const check = vi.spyOn(remoteThreads, 'selfCheck')
-    const previous = ambientLanguage()
-    try {
-      for (const version of [null, '0.178.0']) {
-        check.mockResolvedValue(failedCheck('probe failed', version))
-        const name = version ? 'Codex 0.178.0' : 'Codex'
-        setAmbientLanguage('zh')
-        expect(await remoteThreads.ready('codex')).toBe(
-          `${name} 未通过远程会话自检，已停用远程项目会话（本机会话不受影响）：probe failed`,
-        )
-        setAmbientLanguage('en')
-        expect(await remoteThreads.ready('codex')).toBe(
-          `${name} failed the remote chat self-check. Remote project chats are disabled. Local chats are unaffected: probe failed`,
-        )
-      }
-    } finally {
-      setAmbientLanguage(previous)
-      check.mockRestore()
-    }
   })
 
   it('并发检查只跑一次，旧版本结果或模型变化不复用，执行时核对磁盘记录', async () => {
@@ -917,16 +920,4 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
       message: expect.stringContaining(process.platform === 'darwin' ? '当前系统' : 'macOS'),
     })
   }, 60_000)
-
-  it('不是 Codex 的会话不能开在远程项目上', async () => {
-    await expect(
-      conversations.create(remoteId, {
-        provider: 'claude',
-        model: 'x',
-        permissionMode: 'supervised',
-        text: 'hi',
-      }),
-    ).rejects.toThrow()
-    await expect(remoteThreads.ready('claude')).resolves.toContain('只支持 Codex')
-  })
 })

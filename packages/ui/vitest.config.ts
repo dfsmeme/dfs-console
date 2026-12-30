@@ -5,6 +5,6 @@ export default defineConfig({
   test: {
     maxWorkers,
     include: ['src/**/*.test.ts'],
-    css: { include: [/(theme|plugin-layout|index)\.css/] },
+    css: { include: [/\.css/] },
   },
 })

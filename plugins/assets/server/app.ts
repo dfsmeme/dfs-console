@@ -57,7 +57,7 @@ import {
   type UploadItemInput,
 } from '../shared/api.ts'
 import { readSortParams } from '../shared/asset-sort.ts'
-import { assetCard } from '../shared/hand-off.ts'
+import { assetCard, projectPaths } from '../shared/hand-off.ts'
 import { browseDirectory, expandHome } from './browse.ts'
 import { type Catalog, isAssetKind } from './catalog.ts'
 import { appCopy } from './copy/app.ts'
@@ -477,8 +477,12 @@ export function createApp(deps: AppDeps) {
         return c.json({ card: null } satisfies AssetCardResponse, 200, NO_CACHE)
       const detail = await deps.catalog.detail(c.req.param('id'))
       const language = parseLanguage(c.req.query('lang'))
-      const build = () => (detail ? assetCard(detail, projectParam(c.req.query('project'))) : null)
-      const body: AssetCardResponse = { card: language ? withAgentLanguage(language, build) : build() }
+      const project = projectParam(c.req.query('project'))
+      const build = () => (detail ? assetCard(detail, project) : null)
+      const body: AssetCardResponse = {
+        card: language ? withAgentLanguage(language, build) : build(),
+        ...(detail && project && !c.req.header(PLUGIN_DEVICE_HEADER) ? { paths: projectPaths(detail, project) } : {}),
+      }
       return c.json(body, 200, NO_CACHE)
     })
     .get('/assets/:id', async (c) => c.json(await deps.catalog.detailResponse(c.req.param('id')), 200, NO_CACHE))
@@ -589,7 +593,7 @@ export function createApp(deps: AppDeps) {
     })
     .post('/project-delete', async (c) => {
       if (!deps.hosted || !c.req.header(PROJECT_DELETE_HEADER) || !deps.deleteProject)
-        return c.json({ error: projectDeleteOnly }, 403)
+        return c.json({ error: projectDeleteOnly() }, 403)
       const request = ProjectDeleteRequest.safeParse(await c.req.json().catch(() => null))
       if (!request.success) return c.json({ error: copyOf(appCopy).needDeleteAction }, 400)
       const report = await deps.deleteProject(request.data)

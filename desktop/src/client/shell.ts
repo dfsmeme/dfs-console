@@ -27,7 +27,6 @@ import { KeyringCheck } from './keyring.ts'
 import {
   checkOrigin,
   defaultName,
-  type HostInfo,
   type Http,
   ORIGIN_KIND_NAMES,
   originKind,
@@ -43,7 +42,6 @@ import {
   CLIENT_CHANNELS,
   type ClientState,
   type ClientView,
-  type DevelopmentState,
   type KeyringState,
   type Result,
 } from './ui-state.ts'
@@ -117,12 +115,6 @@ export interface ClientShellOptions {
   relaunch: () => void
   uploadsChanged: () => void
   updates?: ClientUpdates
-  development?: {
-    state: () => DevelopmentState
-    menu: () => MenuItemConstructorOptions
-    title: (host: HostInfo | undefined, alias: string | null) => string
-    ready: () => void
-  }
 }
 
 export interface ClientUpdates {
@@ -143,8 +135,6 @@ export class ClientShell {
   readonly #configured = new Set<string>()
   #window: BaseWindow | null = null
   #ui: WebContentsView | null = null
-  #preview: WebContentsView | null = null
-  readonly #hosts = new Map<string, HostInfo>()
   #remote: { id: string; view: WebContentsView } | null = null
   #remoteLoaded = false
   #remoteDead = false
@@ -259,7 +249,6 @@ export class ClientShell {
           lastError: localized(connection.lastError),
           kind,
           kindName: localized(ORIGIN_KIND_NAMES[kind]),
-          host: this.#hosts.get(connection.id),
         }
       }),
       currentId: this.#remote?.id ?? null,
@@ -268,7 +257,6 @@ export class ClientShell {
       language: ambientLanguage(),
       notice: this.#notice?.() ?? null,
       update: this.#options.updates?.state() ?? null,
-      development: this.#options.development?.state(),
     }
   }
 
@@ -283,32 +271,6 @@ export class ClientShell {
   refresh() {
     this.#updateTitle()
     this.#push()
-  }
-
-  previewUi(view: WebContentsView) {
-    if (!this.#options.development || !this.#window || !this.#ui || this.#preview) {
-      view.webContents.close()
-      throw new Error('Unavailable')
-    }
-    this.#preview = view
-    const current = this.#ui
-    const discard = () => {
-      if (this.#preview !== view) return
-      this.#preview = null
-      if (view.webContents && !view.webContents.isDestroyed()) view.webContents.close()
-    }
-    const commit = () => {
-      if (!this.#window || this.#preview !== view || !view.webContents || view.webContents.isDestroyed())
-        throw new Error('Unavailable')
-      this.#window.contentView.addChildView(view, 0)
-      this.#preview = null
-      this.#ui = view
-      this.#window.contentView.removeChildView(current)
-      current.webContents?.close()
-      this.#layout()
-      this.#setView(this.#view)
-    }
-    return { current, commit, discard }
   }
 
   #push() {
@@ -364,7 +326,6 @@ export class ClientShell {
     ui.webContents.once('did-finish-load', () => {
       window.show()
       this.#push()
-      this.#options.development?.ready()
     })
     void ui.webContents.loadFile(join(this.#options.shellDir, 'ui', 'index.html'))
     window.on('resize', () => this.#layout())
@@ -394,10 +355,9 @@ export class ClientShell {
 
   #updateTitle() {
     const name = this.#currentName()
-    const host = 'id' in this.#view ? this.#hosts.get(this.#view.id) : undefined
     const pageTitle = this.#remote && this.#remoteLoaded ? this.#remote.view.webContents?.getTitle() : ''
     const title = name ? `${pageTitle || this.#options.appName} — ${name}` : this.#options.appName
-    this.#window?.setTitle(this.#options.development?.title(host, name) ?? title)
+    this.#window?.setTitle(title)
   }
 
   #currentName() {
@@ -600,13 +560,6 @@ export class ClientShell {
     }
     if (this.#view !== view) return false
     if (probe.kind === 'ok') {
-      if (this.#options.development) {
-        const last = this.#hosts.get(id)
-        if (last?.version !== probe.version || last.hostName !== probe.hostName) {
-          this.#hosts.set(id, { hostName: probe.hostName, version: probe.version })
-          this.refresh()
-        }
-      }
       this.#offlineStreak = 0
       if (this.#unreachable === id) {
         this.#unreachable = null
@@ -745,7 +698,6 @@ export class ClientShell {
         ? await revokeSelf(this.#http, connection.origin, token, connection.deviceId)
         : { kind: 'unreachable', error: UNREADABLE }
       this.#store.remove(id)
-      this.#hosts.delete(id)
     } finally {
       this.#removing.delete(id)
     }
@@ -768,18 +720,14 @@ export class ClientShell {
     if (view.kind === 'offline' || view.kind === 'revoked' || view.kind === 'open') await this.open(view.id)
   }
 
-  #fromUi(event: IpcMainInvokeEvent, channel: string) {
-    if (event.senderFrame !== event.sender.mainFrame) return false
-    return (
-      event.sender === this.#ui?.webContents ||
-      (channel === CLIENT_CHANNELS.state && event.sender === this.#preview?.webContents)
-    )
+  #fromUi(event: IpcMainInvokeEvent) {
+    return event.senderFrame === event.sender.mainFrame && event.sender === this.#ui?.webContents
   }
 
   #registerIpc() {
     const handle = <A extends unknown[]>(channel: string, run: (...args: A) => unknown) => {
       ipcMain.handle(channel, (event, ...args) => {
-        if (!this.#fromUi(event, channel)) throw new Error(copyOf(shellCopy).ownPagesOnly)
+        if (!this.#fromUi(event)) throw new Error(copyOf(shellCopy).ownPagesOnly)
         return run(...(args as A))
       })
     }
@@ -864,7 +812,6 @@ export class ClientShell {
       process.platform === 'darwin'
         ? [{ role: 'appMenu' }, { role: 'editMenu' }, connections, view, { role: 'windowMenu' }]
         : [connections, view]
-    if (this.#options.development) template.push(this.#options.development.menu())
     const menu = Menu.buildFromTemplate(template)
     if (process.platform === 'darwin') Menu.setApplicationMenu(menu)
     else this.#window.setMenu(menu)

@@ -15,6 +15,8 @@ interface Item extends UploadSession {
   paused?: boolean
 }
 
+type DesktopItem = DesktopUploadState['items'][number]
+
 let items: Map<string, Item>
 let batches: Map<string, UploadBatchSummary>
 let patches: {
@@ -157,11 +159,12 @@ class FakeXhr {
   }
 }
 
+function panelHtml(center: UploadCenter) {
+  return renderToStaticMarkup(createElement(UploadPanel, { center, labels: { deviceName: () => null } }))
+}
+
 function panelText(center: UploadCenter) {
-  return renderToStaticMarkup(createElement(UploadPanel, { center, labels: { deviceName: () => null } })).replace(
-    /<[^>]*>/g,
-    ' ',
-  )
+  return panelHtml(center).replace(/<[^>]*>/g, ' ')
 }
 
 function gate() {
@@ -170,6 +173,35 @@ function gate() {
     resolve = done
   })
   return { promise, resolve }
+}
+
+function holdNextReply(respond: (url: string, init?: RequestInit) => Promise<Response> = fakeFetch) {
+  const ready = gate()
+  const release = gate()
+  vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
+    const response = await respond(String(url), init)
+    ready.resolve()
+    await release.promise
+    return response
+  })
+  return { ready: ready.promise, release: release.resolve }
+}
+
+function matchClaims(matches: () => (Item | null | undefined)[]) {
+  const claims: { grant: string | null; body: unknown }[] = []
+  vi.mocked(fetch).mockImplementation((url, init) => {
+    if (!String(url).endsWith('/claim')) return fakeFetch(String(url), init)
+    claims.push({ grant: new Headers(init?.headers).get(UPLOAD_GRANT_HEADER), body: JSON.parse(String(init?.body)) })
+    return reply({ matches: matches() })
+  })
+  return claims
+}
+
+function useFakeTimers(options?: Parameters<typeof vi.useFakeTimers>[0]) {
+  vi.useFakeTimers(options)
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
 }
 
 async function settle() {
@@ -183,6 +215,20 @@ async function confirmPatch(index: number) {
 
 function file(name: string, size: number) {
   return { file: new File([new Uint8Array(size)], name), folderPath: null }
+}
+
+const library = { kind: 'library' as const, projectId: null }
+const [idA, idB, idC] = ['a', 'b', 'c'].map((letter) => letter.repeat(32))
+const thread = { kind: 'thread' as const, projectId: null, threadKey: 't', title: null, selectionIds: [idA] }
+const onlyTimeouts = { toFake: ['setTimeout' as const, 'clearTimeout' as const] }
+
+function create(options: Partial<ConstructorParameters<typeof UploadCenter>[0]> = {}) {
+  return new UploadCenter({ base: '/a/', live: false, ...options })
+}
+
+function desktopItem(patch: Pick<DesktopItem, 'id' | 'batchId'> & Partial<DesktopItem>): DesktopItem {
+  const idle = { offset: 0, sent: 0, speed: null, phase: 'pending' as const, problem: null, error: null, fixes: [] }
+  return { name: 'a.mov', size: 10, ...idle, ...patch }
 }
 
 beforeEach(() => {
@@ -202,7 +248,7 @@ afterEach(() => {
 
 describe('上传引擎', () => {
   it('库上传超过每次登记的上限时分次追加，不裁掉末件', async () => {
-    const center = new UploadCenter({ base: '/a/', live: false })
+    const center = create()
     const sizes: number[] = []
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       if (init?.method !== 'POST') return fakeFetch(String(url), init)
@@ -217,17 +263,17 @@ describe('上传引擎', () => {
       return reply({ ok: true, batch, items: [last] })
     })
     const files = Array.from({ length: UPLOAD_BATCH_LIMIT + 1 }, (_, i) => file(String(i), 1))
-    const { itemIds } = await center.submit(files, { kind: 'library', projectId: null })
+    const { itemIds } = await center.submit(files, library)
     expect(sizes).toEqual([UPLOAD_BATCH_LIMIT, 1])
     expect(itemIds).toHaveLength(files.length)
     expect(itemIds.at(-1)).toBe('last')
   })
 
   it('一台设备同时只传一个文件，按顺序传完', async () => {
-    const center = new UploadCenter({ base: '/a/', live: false })
+    const center = create()
     const done: string[] = []
     center.onDone((item) => done.push(item.name))
-    await center.submit([file('a.mov', 10), file('b.mov', 10)], { kind: 'library', projectId: null })
+    await center.submit([file('a.mov', 10), file('b.mov', 10)], library)
     expect(patches).toHaveLength(1)
     await confirmPatch(0)
     expect(patches).toHaveLength(2)
@@ -237,17 +283,11 @@ describe('上传引擎', () => {
   })
 
   it('会话里的文件在当前一段传完后插到前面，素材库的再接着传', async () => {
-    const center = new UploadCenter({ base: '/a/', live: false })
-    await center.submit([file('big.mov', 9 * MB)], { kind: 'library', projectId: null })
+    const center = create()
+    await center.submit([file('big.mov', 9 * MB)], library)
     const big = patches[0]
     expect(big).toMatchObject({ offset: 0, size: 4 * MB })
-    await center.submit([file('shot.png', 10)], {
-      kind: 'thread',
-      projectId: null,
-      threadKey: 't1',
-      title: null,
-      selectionIds: ['a'.repeat(32)],
-    })
+    await center.submit([file('shot.png', 10)], thread)
     expect(patches).toHaveLength(1)
     await confirmPatch(0)
     expect(patches[1]?.id).not.toBe(big?.id)
@@ -256,125 +296,117 @@ describe('上传引擎', () => {
   })
 
   it('每段带上页面标识，快照里是服务端记的"设备#页面"，好认出是不是自己在送', async () => {
-    const center = new UploadCenter({ base: '/a/', live: false, sender: 'tab1' })
+    const center = create({ sender: 'tab1' })
     await center.refresh()
     expect(center.snapshot().sender).toBe('local#tab1')
-    await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+    await center.submit([file('a.mov', 10)], library)
     expect([...senders]).toEqual(['tab1'])
   })
 
   it('已完成、整批暂停、逐件暂停和失败批次只保留计数、字节与状态', async () => {
-    vi.useFakeTimers()
-    try {
-      const center = new UploadCenter({ base: '/a/', live: false })
-      const add = (id: string, size: number, received: number, speed: number) => {
-        const batch = summary(id, null)
-        batch.counts.total = 1
-        batch.bytes = { total: size * MB, received: received * MB }
-        batch.speed = speed * MB
-        batch.leased = true
-        batches.set(id, batch)
-        return batch
-      }
-      const done = add('done', 2, 2, 5 / 3)
-      done.state = 'done'
-      done.counts.done = 1
-      const paused = add('paused', 100, 20, 2)
-      paused.state = 'paused'
-      paused.counts.paused = 1
-      add('one', 40, 10, 3).counts.paused = 1
-      const failed = add('failed', 8, 1, 2)
-      failed.state = 'done'
-      failed.counts.failed = 1
-      const next = add('next', 102, 2, 1)
-      next.counts.queued = 1
-      const totals = () => uploadTotals(center.snapshot().batches)
-      await center.refresh()
-      expect(totals()).toMatchObject({
-        done: 1,
-        total: 5,
-        failed: 1,
-        received: 35 * MB,
-        bytes: 252 * MB,
-        speed: MB,
-        paused: true,
-        active: true,
-      })
-      expect(remainingSeconds(totals())).toBeNull()
-      vi.advanceTimersByTime(9999)
-      next.bytes.received = 11 * MB
-      await center.refresh()
-      expect(remainingSeconds(totals())).toBeNull()
-      vi.advanceTimersByTime(1)
-      next.bytes.received = 12 * MB
-      await center.refresh()
-      expect(remainingSeconds(totals())).toBe(90)
-      const parallel = add('parallel', 100, 2, 2)
-      parallel.counts.queued = 1
-      await center.refresh()
-      expect(totals().speed).toBe(3 * MB)
-      expect(remainingSeconds(totals())).toBeNull()
-      vi.advanceTimersByTime(10_000)
-      parallel.bytes.received = 22 * MB
-      next.bytes.received = 22 * MB
-      await center.refresh()
-      expect(remainingSeconds(totals())).toBe(158 / 3)
-      parallel.speed = 0
-      await center.refresh()
-      expect(remainingSeconds(totals())).toBe(80)
-      parallel.speed = 2 * MB
-      parallel.bytes.received += MB
-      await center.refresh()
-      expect(remainingSeconds(totals())).toBeNull()
-      batches.delete(parallel.id)
-      next.state = 'done'
-      next.bytes.received = 102 * MB
-      Object.assign(next.counts, { done: 1, queued: 0 })
-      const last = add('last', 20, 1, 2)
-      last.counts.queued = 1
-      await center.refresh()
-      expect(totals()).toMatchObject({ speed: 2 * MB, done: 2, active: true })
-      expect(remainingSeconds(totals())).toBeNull()
-    } finally {
-      vi.useRealTimers()
+    useFakeTimers()
+    const center = create()
+    const add = (id: string, size: number, received: number, speed: number) => {
+      const batch = summary(id, null)
+      batch.counts.total = 1
+      batch.bytes = { total: size * MB, received: received * MB }
+      batch.speed = speed * MB
+      batch.leased = true
+      batches.set(id, batch)
+      return batch
     }
+    const done = add('done', 2, 2, 5 / 3)
+    done.state = 'done'
+    done.counts.done = 1
+    const paused = add('paused', 100, 20, 2)
+    paused.state = 'paused'
+    paused.counts.paused = 1
+    add('one', 40, 10, 3).counts.paused = 1
+    const failed = add('failed', 8, 1, 2)
+    failed.state = 'done'
+    failed.counts.failed = 1
+    const next = add('next', 102, 2, 1)
+    next.counts.queued = 1
+    const totals = () => uploadTotals(center.snapshot().batches)
+    await center.refresh()
+    expect(totals()).toMatchObject({
+      done: 1,
+      total: 5,
+      failed: 1,
+      received: 35 * MB,
+      bytes: 252 * MB,
+      speed: MB,
+      paused: true,
+      active: true,
+    })
+    expect(remainingSeconds(totals())).toBeNull()
+    vi.advanceTimersByTime(9999)
+    next.bytes.received = 11 * MB
+    await center.refresh()
+    expect(remainingSeconds(totals())).toBeNull()
+    vi.advanceTimersByTime(1)
+    next.bytes.received = 12 * MB
+    await center.refresh()
+    expect(remainingSeconds(totals())).toBe(90)
+    const parallel = add('parallel', 100, 2, 2)
+    parallel.counts.queued = 1
+    await center.refresh()
+    expect(totals().speed).toBe(3 * MB)
+    expect(remainingSeconds(totals())).toBeNull()
+    vi.advanceTimersByTime(10_000)
+    parallel.bytes.received = 22 * MB
+    next.bytes.received = 22 * MB
+    await center.refresh()
+    expect(remainingSeconds(totals())).toBe(158 / 3)
+    parallel.speed = 0
+    await center.refresh()
+    expect(remainingSeconds(totals())).toBe(80)
+    parallel.speed = 2 * MB
+    parallel.bytes.received += MB
+    await center.refresh()
+    expect(remainingSeconds(totals())).toBeNull()
+    batches.delete(parallel.id)
+    next.state = 'done'
+    next.bytes.received = 102 * MB
+    Object.assign(next.counts, { done: 1, queued: 0 })
+    const last = add('last', 20, 1, 2)
+    last.counts.queued = 1
+    await center.refresh()
+    expect(totals()).toMatchObject({ speed: 2 * MB, done: 2, active: true })
+    expect(remainingSeconds(totals())).toBeNull()
   })
 
   it('浏览器分片重试重新累计采样，断网时不显示上次的速度', async () => {
-    vi.useFakeTimers()
-    try {
-      const center = new UploadCenter({ base: '/a/', live: false })
-      const { batchId } = await center.submit([file('slow.mov', 8 * MB)], { kind: 'library', projectId: null })
-      const batch = batches.get(batchId) as UploadBatchSummary
-      const totals = () => uploadTotals(center.snapshot().batches)
-      vi.advanceTimersByTime(1000)
-      patches[0]?.progress(MB)
-      batch.speed = MB
-      batch.bytes.received = MB
-      await center.refresh()
-      expect(remainingSeconds(totals())).toBeNull()
-      vi.advanceTimersByTime(10_000)
-      patches[0]?.progress(2 * MB)
-      expect(remainingSeconds(totals())).toBe(7)
-      patches[0]?.fail()
-      await vi.advanceTimersByTimeAsync(0)
-      expect(totals().speed).toBe(0)
-      expect(remainingSeconds(totals())).toBeNull()
-      await vi.advanceTimersByTimeAsync(2000)
-      patches[1]?.progress(MB)
-      expect(totals().speed).toBe(MB)
-      expect(remainingSeconds(totals())).toBeNull()
-      vi.advanceTimersByTime(10_000)
-      patches[1]?.progress(2 * MB)
-      expect(remainingSeconds(totals())).toBe(7)
-    } finally {
-      vi.useRealTimers()
-    }
+    useFakeTimers()
+    const center = create()
+    const { batchId } = await center.submit([file('slow.mov', 8 * MB)], library)
+    const batch = batches.get(batchId) as UploadBatchSummary
+    const totals = () => uploadTotals(center.snapshot().batches)
+    vi.advanceTimersByTime(1000)
+    patches[0]?.progress(MB)
+    batch.speed = MB
+    batch.bytes.received = MB
+    await center.refresh()
+    expect(remainingSeconds(totals())).toBeNull()
+    vi.advanceTimersByTime(10_000)
+    patches[0]?.progress(2 * MB)
+    expect(remainingSeconds(totals())).toBe(7)
+    patches[0]?.fail()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(totals().speed).toBe(0)
+    expect(remainingSeconds(totals())).toBeNull()
+    await vi.advanceTimersByTimeAsync(2000)
+    patches[1]?.progress(MB)
+    expect(totals().speed).toBe(MB)
+    expect(remainingSeconds(totals())).toBeNull()
+    vi.advanceTimersByTime(10_000)
+    patches[1]?.progress(2 * MB)
+    expect(remainingSeconds(totals())).toBe(7)
   })
 
   it('末段已发完到收到批次汇总前只写校验，确认后不再提示重选文件', async () => {
-    const center = new UploadCenter({ base: '/a/', live: false })
-    const { batchId } = await center.submit([file('clip.wav', 10)], { kind: 'library', projectId: null })
+    const center = create()
+    const { batchId } = await center.submit([file('clip.wav', 10)], library)
     const batch = batches.get(batchId) as UploadBatchSummary
     batch.bytes.received = 4
     batch.speed = 1
@@ -391,8 +423,8 @@ describe('上传引擎', () => {
   })
 
   it.each(['汇总先到', '分片确认先到'])('浏览器发送进度和分片回执不重复计入已收字节：%s', async (order) => {
-    const center = new UploadCenter({ base: '/a/', live: false })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 5 * MB)], { kind: 'library', projectId: null })
+    const center = create()
+    const { batchId, itemIds } = await center.submit([file('a.mov', 5 * MB)], library)
     const batch = batches.get(batchId) as UploadBatchSummary
     const received = () => center.snapshot().batches[0]?.bytes.received
     patches[0]?.progress(2 * MB)
@@ -420,8 +452,8 @@ describe('上传引擎', () => {
   })
 
   it('别的设备暂停了：下一段收到 paused 就停，不再送这个文件', async () => {
-    const center = new UploadCenter({ base: '/a/', live: false })
-    const { itemIds } = await center.submit([file('big.mov', 9 * MB)], { kind: 'library', projectId: null })
+    const center = create()
+    const { itemIds } = await center.submit([file('big.mov', 9 * MB)], library)
     await settle()
     const item = items.get(itemIds[0] as string) as Item
     patches[0]?.progress(MB)
@@ -433,32 +465,28 @@ describe('上传引擎', () => {
   })
 
   it.each([0, 3])('断网后从服务端已收的 %i 字节处重试，不把重发进度加进汇总', async (offset) => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      const center = new UploadCenter({ base: '/a/', live: false })
-      const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
-      await vi.advanceTimersByTimeAsync(0)
-      patches[0]?.progress(8)
-      const id = itemIds[0] as string
-      const item = items.get(id) as Item
-      item.offset = offset
-      item.state = 'uploading'
-      const batch = batches.get(batchId) as UploadBatchSummary
-      batch.bytes.received = offset
-      await center.refresh()
-      patches[0]?.fail()
-      await vi.advanceTimersByTimeAsync(0)
-      expect(center.snapshot().local[id]?.phase).toBe('retrying')
-      expect(center.snapshot().batches[0]?.bytes.received).toBe(offset)
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(patches).toHaveLength(2)
-      expect(patches[1]).toMatchObject({ id, offset })
-      patches[1]?.progress(4)
-      expect(center.snapshot().local[id]?.sent).toBe(offset + 4)
-      expect(center.snapshot().batches[0]?.bytes.received).toBe(offset)
-    } finally {
-      vi.useRealTimers()
-    }
+    useFakeTimers(onlyTimeouts)
+    const center = create()
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], library)
+    await vi.advanceTimersByTimeAsync(0)
+    patches[0]?.progress(8)
+    const id = itemIds[0] as string
+    const item = items.get(id) as Item
+    item.offset = offset
+    item.state = 'uploading'
+    const batch = batches.get(batchId) as UploadBatchSummary
+    batch.bytes.received = offset
+    await center.refresh()
+    patches[0]?.fail()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(center.snapshot().local[id]?.phase).toBe('retrying')
+    expect(center.snapshot().batches[0]?.bytes.received).toBe(offset)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(patches).toHaveLength(2)
+    expect(patches[1]).toMatchObject({ id, offset })
+    patches[1]?.progress(4)
+    expect(center.snapshot().local[id]?.sent).toBe(offset + 4)
+    expect(center.snapshot().batches[0]?.bytes.received).toBe(offset)
   })
 })
 
@@ -468,15 +496,6 @@ async function hex(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 describe('浏览器重复选择未完成的文件', () => {
-  const target = {
-    kind: 'thread' as const,
-    projectId: null,
-    threadKey: 't',
-    title: null,
-    selectionIds: ['a'.repeat(32)],
-  }
-  const make = () => new UploadCenter({ base: '/a/', live: false })
-
   async function moveFile(url: string, init?: RequestInit) {
     const previous = [...items.values()].find((item) => item.name === 'a.wav' && item.state !== 'done')
     const response = await fakeFetch(url, init)
@@ -496,7 +515,7 @@ describe('浏览器重复选择未完成的文件', () => {
   })
 
   it('普通会话首次明细晚于分片完成时保留完成事件和同批旁件，不需要聚焦刷新', async () => {
-    const center = make()
+    const center = create()
     const delay = gate()
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       const response = await fakeFetch(String(url), init)
@@ -504,8 +523,8 @@ describe('浏览器重复选择未完成的文件', () => {
       return response
     })
     const { batchId, itemIds } = await center.submit([file('a.wav', 10), file('b.wav', 12)], {
-      ...target,
-      selectionIds: ['a'.repeat(32), 'b'.repeat(32)],
+      ...thread,
+      selectionIds: [idA, idB],
     })
     const loading = center.loadItems(batchId)
     await confirmPatch(0)
@@ -520,31 +539,23 @@ describe('浏览器重复选择未完成的文件', () => {
   })
 
   it('换批保留同一段的进度和旧批旁件，迟到的旧明细和取消不能改回旧批', async () => {
-    const center = make()
+    const center = create()
     const same = file('a.wav', 5 * MB)
-    const first = await center.submit([same, file('b.wav', 8)], {
-      ...target,
-      selectionIds: ['b'.repeat(32), 'c'.repeat(32)],
-    })
+    const first = await center.submit([same, file('b.wav', 8)], { ...thread, selectionIds: [idB, idC] })
     const id = first.itemIds[0] as string
     const previous = batches.get(first.batchId) as UploadBatchSummary
     previous.bytes.received = MB
     await center.refresh()
     await center.loadItems(first.batchId)
     expect(center.snapshot().batches[0]?.bytes.received).toBe(MB)
-    const release = gate()
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
-      const before = await fakeFetch(String(url), init)
-      await release.promise
-      return before
-    })
+    const { release } = holdNextReply()
     const stale = center.loadItems(first.batchId)
     patches[0]?.progress(MB)
     previous.bytes = { received: 0, total: 8 }
     Object.assign(previous.counts, { total: 1, queued: 1 })
-    const fresh = await center.submit([same], target)
+    const fresh = await center.submit([same], thread)
     const cancel = center.cancel({ batchId: first.batchId, itemId: id })
-    release.resolve()
+    release()
     await Promise.all([stale, cancel])
     expect(center.snapshot().local[id]).toMatchObject({ batchId: fresh.batchId, sent: MB, phase: 'sending' })
     expect(center.snapshot().items[first.batchId]?.map((item) => item.id)).toEqual([first.itemIds[1]])
@@ -555,7 +566,7 @@ describe('浏览器重复选择未完成的文件', () => {
       [id, 0],
       [id, 4 * MB],
     ])
-    const final = await center.submit([same], target)
+    const final = await center.submit([same], thread)
     expect(center.snapshot().local[id]).toMatchObject({ batchId: final.batchId, sent: 4 * MB })
     expect(center.snapshot().items[fresh.batchId]).toEqual([])
     await confirmPatch(1)
@@ -564,14 +575,14 @@ describe('浏览器重复选择未完成的文件', () => {
   })
 
   it('旧批分片的完成回复迟到，核对当前进度后只交新批', async () => {
-    const center = make()
+    const center = create()
     const done = vi.fn()
     center.onDone(done)
     const same = file('a.wav', 10)
-    const first = await center.submit([same], target)
+    const first = await center.submit([same], thread)
     const id = first.itemIds[0] as string
     const original = { ...(items.get(id) as Item) }
-    const fresh = await center.submit([same], target)
+    const fresh = await center.submit([same], thread)
     const current = items.get(id) as Item
     items.set(id, original)
     patches[0]?.respond()
@@ -584,11 +595,11 @@ describe('浏览器重复选择未完成的文件', () => {
   })
 
   it('已移到新批的唯一一件只需按显示行取消一次', async () => {
-    const center = make()
+    const center = create()
     const same = file('a.wav', 10)
-    const first = await center.submit([same], target)
+    const first = await center.submit([same], thread)
     await center.loadItems(first.batchId)
-    const fresh = await center.submit([same], target)
+    const fresh = await center.submit([same], thread)
     const itemId = first.itemIds[0] as string
     const { batchId } = center.snapshot().local[itemId]
     await center.cancel({ batchId, itemId })
@@ -604,29 +615,21 @@ describe('浏览器重复选择未完成的文件', () => {
     expect(patches).toHaveLength(1)
   })
 
-  it('旧批取消在途时重选，取消前取到的明细迟到也不能使旧批多出同一行', async () => {
-    const center = make()
+  it.each(['取消', '明细'])('旧批取消在途时重选，取消前取到的明细迟到也不能使旧批多出同一行，%s先回', async (first) => {
+    const center = create()
     const same = file('a.wav', 10)
-    const first = await center.submit([same], target)
-    const id = first.itemIds[0] as string
-    await center.loadItems(first.batchId)
-    const release = gate()
-    vi.mocked(fetch)
-      .mockImplementationOnce(async () => {
-        await release.promise
-        return reply({ ok: true, cancelled: false })
-      })
-      .mockImplementationOnce(async (url, init) => {
-        const before = await moveFile(String(url), init)
-        await release.promise
-        return before
-      })
-    const cancel = center.cancel({ batchId: first.batchId, itemId: id })
-    const stale = center.loadItems(first.batchId)
-    const fresh = await center.submit([same], target)
-    release.resolve()
+    const old = await center.submit([same], thread)
+    const id = old.itemIds[0] as string
+    await center.loadItems(old.batchId)
+    const removal = holdNextReply(() => reply({ ok: true, cancelled: false }))
+    const details = holdNextReply(moveFile)
+    const cancel = center.cancel({ batchId: old.batchId, itemId: id })
+    const stale = center.loadItems(old.batchId)
+    const fresh = await center.submit([same], thread)
+    const replies = first === '取消' ? [removal, details] : [details, removal]
+    for (const held of replies) held.release()
     await Promise.all([cancel, stale])
-    expect(center.snapshot().items[first.batchId]).toEqual([])
+    expect(center.snapshot().items[old.batchId]).toEqual([])
     expect(center.snapshot().local[id]?.batchId).toBe(fresh.batchId)
     await confirmPatch(1)
     expect(center.snapshot().items[fresh.batchId]).toMatchObject([{ id, state: 'done' }])
@@ -634,29 +637,20 @@ describe('浏览器重复选择未完成的文件', () => {
   })
 
   function holdCheck() {
-    const ready = gate()
-    const release = gate()
-    vi.mocked(fetch)
-      .mockImplementationOnce((url, init) => moveFile(String(url), init))
-      .mockImplementationOnce(async (url, init) => {
-        const before = await moveFile(String(url), init)
-        ready.resolve()
-        await release.promise
-        return before
-      })
-    return { ready, release }
+    vi.mocked(fetch).mockImplementationOnce((url, init) => moveFile(String(url), init))
+    return holdNextReply(moveFile)
   }
 
   it('核对第二批时又换批，第二批迟到的明细不能把发送者带回去', async () => {
-    const center = make()
+    const center = create()
     const same = file('a.wav', 10)
-    const first = await center.submit([same], target)
+    const first = await center.submit([same], thread)
     const id = first.itemIds[0] as string
     const { ready, release } = holdCheck()
-    const pending = center.submit([same], target)
-    await ready.promise
-    const fresh = await center.submit([same], target)
-    release.resolve()
+    const pending = center.submit([same], thread)
+    await ready
+    const fresh = await center.submit([same], thread)
+    release()
     const middle = await pending
     expect(middle.itemIds).toEqual([null])
     expect(center.snapshot().local[id]?.batchId).toBe(fresh.batchId)
@@ -664,14 +658,14 @@ describe('浏览器重复选择未完成的文件', () => {
   })
 
   it('核对新批期间已经传完，迟到的明细不能再次发出分片', async () => {
-    const center = make()
+    const center = create()
     const same = file('a.wav', 10)
-    await center.submit([same], target)
+    await center.submit([same], thread)
     const { ready, release } = holdCheck()
-    const pending = center.submit([same], target)
-    await ready.promise
+    const pending = center.submit([same], thread)
+    await ready
     await confirmPatch(0)
-    release.resolve()
+    release()
     const fresh = await pending
     expect(patches).toHaveLength(1)
     expect(center.snapshot().items[fresh.batchId]).toMatchObject([{ state: 'done' }])
@@ -680,16 +674,14 @@ describe('浏览器重复选择未完成的文件', () => {
   it.each(['项目', '授权代次'])('同号回执的%s不符时不移交发送者', async (change) => {
     const remote = change === '授权代次'
     const projectId = remote ? 'remote~peer~prj_1' : 'p1'
-    const center = new UploadCenter({
-      base: '/a/',
-      live: false,
+    const center = create({
       remote: remote ? { projectId, check: async () => 'current' } : undefined,
     })
     const same = file('a.wav', 10)
-    const first = await center.submit([same], { ...target, projectId, grantGeneration: remote ? 1 : undefined })
+    const first = await center.submit([same], { ...thread, projectId, grantGeneration: remote ? 1 : undefined })
     await expect(
       center.submit([same], {
-        ...target,
+        ...thread,
         projectId: remote ? projectId : 'p2',
         grantGeneration: remote ? 2 : undefined,
       }),
@@ -699,28 +691,18 @@ describe('浏览器重复选择未完成的文件', () => {
   })
 
   it.each([true, false])('建批回执倒序，旧回执只接回旁件，新批已取消 %s', async (remove) => {
-    const center = make()
+    const center = create()
     const same = file('a.wav', 10)
-    const ready = gate()
-    const release = gate()
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
-      const before = await moveFile(String(url), init)
-      ready.resolve()
-      await release.promise
-      return before
-    })
-    const pending = center.submit([same, file('b.wav', 8)], {
-      ...target,
-      selectionIds: ['b'.repeat(32), 'c'.repeat(32)],
-    })
-    await ready.promise
-    const fresh = await center.submit([same], target)
+    const { ready, release } = holdNextReply(moveFile)
+    const pending = center.submit([same, file('b.wav', 8)], { ...thread, selectionIds: [idB, idC] })
+    await ready
+    const fresh = await center.submit([same], thread)
     const id = fresh.itemIds[0] as string
     if (remove) {
       await center.cancel({ batchId: fresh.batchId, itemId: id })
       items.delete(id)
     }
-    release.resolve()
+    release()
     const first = await pending
     expect(first.itemIds).toEqual([null, expect.any(String)])
     expect(center.snapshot().local[id]?.batchId).toBe(remove ? undefined : fresh.batchId)
@@ -731,19 +713,10 @@ describe('浏览器重复选择未完成的文件', () => {
 
 describe('上传任务保留创建时的授权（0205）', () => {
   const projectId = 'remote~peer~prj_1'
-  const target = {
-    kind: 'thread' as const,
-    projectId,
-    threadKey: 't',
-    title: null,
-    grantGeneration: 1,
-    selectionIds: ['a'.repeat(32)],
-  }
+  const target = { ...thread, projectId, grantGeneration: 1 }
   let generation = 1
   const make = () =>
-    new UploadCenter({
-      base: '/a/',
-      live: false,
+    create({
       hashFirst: true,
       remote: { projectId, check: async (expected: number) => (generation === expected ? 'current' : 'changed') },
     })
@@ -776,13 +749,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
   const selectionIds = ['df5217011097ce36b9f2831434d8db45', 'df5217022c1c1bbc6d194e0d76cd3aa5']
   const selected = { ...target, selectionIds }
   const queue = () =>
-    new UploadCenter({
-      base: '/a/',
-      live: false,
-      hashFirst: true,
-      holdOffline: true,
-      remote: { projectId, check: async () => 'current' },
-    })
+    create({ hashFirst: true, holdOffline: true, remote: { projectId, check: async () => 'current' } })
 
   it.each([
     '中转拒绝',
@@ -886,33 +853,21 @@ describe('上传任务保留创建时的授权（0205）', () => {
     await center.submit([file('before.wav', 10)], target)
     await settle()
     await confirmPatch(0)
-    const list = gate()
-    const ready = gate()
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
-      const response = await respond(String(url), init)
-      ready.resolve()
-      await list.promise
-      return response
-    })
+    const list = holdNextReply(respond)
     const stale = center.refresh()
-    await ready.promise
+    await list.ready
     const { batchId, itemIds } = await center.submit([file('after.wav', 10)], change())
     await settle()
-    list.resolve()
+    list.release()
     await stale
     expect(center.snapshot().device).toBe('device-2')
     expect(center.snapshot().batches.map((batch) => batch.id)).toEqual([batchId])
     expect(center.snapshot().items[batchId]?.[0]?.id).toBe(itemIds[0])
     expect(patches.map((patch) => patch.grant)).toEqual(['1', '2'])
-    const delayed = gate()
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
-      const response = await respond(String(url), init)
-      await delayed.promise
-      return response
-    })
+    const delayed = holdNextReply(respond)
     const staleItems = center.loadItems(batchId)
     await confirmPatch(1)
-    delayed.resolve()
+    delayed.release()
     await staleItems
     expect(center.snapshot().items[batchId]?.[0]?.state).toBe('done')
   })
@@ -920,18 +875,11 @@ describe('上传任务保留创建时的授权（0205）', () => {
   it('旧建批回执晚于新授权的首批时不切回旧设备，不预检旧文件', async () => {
     const center = make()
     const { respond, change } = remoteReplies()
-    const release = gate()
-    const ready = gate()
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
-      const response = await respond(String(url), init)
-      ready.resolve()
-      await release.promise
-      return response
-    })
+    const { ready, release } = holdNextReply(respond)
     const old = center.submit([file('same.wav', 10)], target)
-    await ready.promise
+    await ready
     const fresh = await center.submit([file('same.wav', 20)], change())
-    release.resolve()
+    release()
     await expect(old).rejects.toThrow()
     await settle()
     expect(center.snapshot().device).toBe('device-2')
@@ -1008,19 +956,12 @@ describe('上传任务保留创建时的授权（0205）', () => {
     await settle()
     const restored = make()
     await restored.refresh()
-    const claims: (string | null)[] = []
-    vi.mocked(fetch).mockImplementation((url, init) => {
-      if (String(url).endsWith('/claim')) {
-        claims.push(new Headers(init?.headers).get(UPLOAD_GRANT_HEADER))
-        return reply({ matches: [...items.values()] })
-      }
-      return fakeFetch(String(url), init)
-    })
+    const claims = matchClaims(() => [...items.values()])
     const pending = restored.resumeWith(batchId, [picked])
     if (change) generation = 2
     if (change) await expect(pending).rejects.toThrow()
     else expect(await pending).toBe(1)
-    expect(claims).toEqual(change ? [] : ['1'])
+    expect(claims.map(({ grant }) => grant)).toEqual(change ? [] : ['1'])
     await settle()
   })
 
@@ -1078,10 +1019,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
       return reply(body)
     })
     const same = file('same.wav', 7)
-    const old = center.submit([same, file('other.wav', 8)], {
-      ...target,
-      selectionIds: ['b'.repeat(32), 'c'.repeat(32)],
-    })
+    const old = center.submit([same, file('other.wav', 8)], { ...target, selectionIds: [idB, idC] })
     await ready.promise
     const fresh = await center.submit([same], { ...target, threadKey: 'new' })
     await settle()
@@ -1105,9 +1043,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
     const checking = gate()
     const release = gate()
     let checks = 0
-    const center = new UploadCenter({
-      base: '/a/',
-      live: false,
+    const center = create({
       hashFirst: true,
       remote: {
         projectId,
@@ -1122,7 +1058,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
     })
     const { batchId, itemIds } = await center.submit([file('one.wav', 7), file('two.wav', 8)], {
       ...target,
-      selectionIds: ['b'.repeat(32), 'c'.repeat(32)],
+      selectionIds: [idB, idC],
     })
     await checking.promise
     await center.cancel({ batchId, itemId: itemIds[0] as string })
@@ -1169,10 +1105,17 @@ describe('上传任务保留创建时的授权（0205）', () => {
         ? Response.json({ error: 'missing upload' }, { status: 404 })
         : fakeFetch(String(url), init),
     )
-    const { itemIds } = await center.submit([file('one.wav', 7)], target)
+    const { batchId, itemIds } = await center.submit([file('one.wav', 7)], target)
     await settle()
     expect(center.snapshot().local[itemIds[0] as string]).toMatchObject({ phase: 'failed', error: 'missing upload' })
     expect(patches).toEqual([])
+    expect(uploadTotals(center.snapshot().batches)).toMatchObject({ failed: 1, active: false })
+    expect(panelText(center)).toContain('失败 1')
+    vi.mocked(fetch).mockImplementation((url, init) => fakeFetch(String(url), init))
+    await center.retry({ batch: batchId })
+    await settle()
+    expect(uploadTotals(center.snapshot().batches)).toMatchObject({ failed: 0, active: true })
+    expect(patches).toHaveLength(1)
   })
 
   it.each([0, 1, 'all'] as const)('暂存重试中移除 %s，保留原位回执，清理未返回也能继续', async (remove) => {
@@ -1181,9 +1124,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
     const release = gate()
     const cleanup = gate()
     const cancelled: string[] = []
-    const center = new UploadCenter({
-      base: '/a/',
-      live: false,
+    const center = create({
       holdOffline: true,
       remote: { projectId, check: async () => (offline ? 'offline' : 'current') },
     })
@@ -1200,7 +1141,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
       }
       return response
     })
-    const selectionIds = ['a', 'b', 'c'].map((letter) => letter.repeat(32))
+    const selectionIds = [idA, idB, idC]
     const { batchId, itemIds } = await center.submit([file('same', 7), file('same', 8), file('same', 9)], {
       ...target,
       selectionIds,
@@ -1248,9 +1189,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
 
   it('暂存的文件遇到授权变更后结束，用户可另起新上传', async () => {
     let offline = true
-    const center = new UploadCenter({
-      base: '/a/',
-      live: false,
+    const center = create({
       holdOffline: true,
       remote: { projectId, check: async (g) => (offline ? 'offline' : g === generation ? 'current' : 'changed') },
     })
@@ -1282,7 +1221,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
 
 describe('传到别的机器的库（0210）', () => {
   it('先算哈希问一声：那边已有就一个字节都不传；没有的再从头传', async () => {
-    const center = new UploadCenter({ base: '/a/', live: false, hashFirst: true })
+    const center = create({ hashFirst: true })
     const done: string[] = []
     center.onDone((item) => done.push(item.name))
     const reading = new Set<number>()
@@ -1293,14 +1232,14 @@ describe('传到别的机器的库（0210）', () => {
       }
     })
     knownHashes.add(await hex(new Uint8Array(10)))
-    await center.submit([file('same.mp3', 10)], { kind: 'library', projectId: null })
+    await center.submit([file('same.mp3', 10)], library)
     await settle()
     expect(prechecks).toHaveLength(1)
     expect(patches).toHaveLength(0)
     expect(done).toEqual(['same.mp3'])
     unsubscribe()
     expect([...reading]).toEqual([0])
-    await center.submit([file('other.mp3', 12)], { kind: 'library', projectId: null })
+    await center.submit([file('other.mp3', 12)], library)
     await settle()
     expect(prechecks).toHaveLength(2)
     expect(patches).toHaveLength(1)
@@ -1309,15 +1248,10 @@ describe('传到别的机器的库（0210）', () => {
 
   it('连不上：文件留在页面上写明还没传，给重试；连上后重试才建批次开始传，去处还是原来那个项目', async () => {
     let offline = true
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((url: string, init?: RequestInit) =>
-        offline ? Promise.reject(new TypeError('Failed to fetch')) : fakeFetch(url, init),
-      ),
+    vi.mocked(fetch).mockImplementation((url, init) =>
+      offline ? Promise.reject(new TypeError('Failed to fetch')) : fakeFetch(String(url), init),
     )
-    const center = new UploadCenter({
-      base: '/a/',
-      live: false,
+    const center = create({
       holdOffline: true,
       offlineText: () => '连不上剪辑电脑，文件还没传',
     })
@@ -1349,27 +1283,15 @@ describe('传到别的机器的库（0210）', () => {
   it('连着点两次重试只交一次；交的途中取消的文件不传；中转回连不上时照断网处理', async () => {
     let offline = true
     let unreachable = false
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
-        if (offline) throw new TypeError('Failed to fetch')
-        if (unreachable)
-          return new Response(JSON.stringify({ unreachable: true, error: 'link down' }), {
-            headers: { 'content-type': 'application/json' },
-          })
-        return fakeFetch(url, init)
-      }),
-    )
-    const center = new UploadCenter({
-      base: '/a/',
-      live: false,
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (offline) throw new TypeError('Failed to fetch')
+      return unreachable ? reply({ unreachable: true, error: 'link down' }) : fakeFetch(String(url), init)
+    })
+    const center = create({
       holdOffline: true,
       offlineText: () => '连不上剪辑电脑，文件还没传',
     })
-    const { batchId, itemIds } = await center.submit([file('a.mp3', 10), file('b.mp3', 10)], {
-      kind: 'library',
-      projectId: null,
-    })
+    const { batchId, itemIds } = await center.submit([file('a.mp3', 10), file('b.mp3', 10)], library)
     offline = false
     unreachable = true
     await center.retry({ batch: batchId })
@@ -1390,12 +1312,9 @@ describe('传到别的机器的库（0210）', () => {
   })
 
   it('留着的文件取消后不再传', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
-    )
-    const center = new UploadCenter({ base: '/a/', live: false, holdOffline: true })
-    const { batchId } = await center.submit([file('a.mp3', 10)], { kind: 'library', projectId: null })
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
+    const center = create({ holdOffline: true })
+    const { batchId } = await center.submit([file('a.mp3', 10)], library)
     await center.cancel({ batch: batchId })
     expect(center.snapshot().held).toEqual([])
     expect(center.hasLocalWork()).toBe(false)
@@ -1414,23 +1333,8 @@ describe('桌面程序里的上传', () => {
           body: JSON.stringify({ target, items: files.map((one) => ({ name: one.name, size: one.size })) }),
         }).then((res) => res.json())
         const ids = (created.items as Item[]).map((item) => item.id)
-        state = {
-          items: [
-            {
-              id: ids[0] as string,
-              batchId: created.batch.id,
-              name: 'a.mov',
-              size: 10,
-              offset: 2,
-              sent: 6,
-              speed: 1,
-              phase: 'sending',
-              problem: null,
-              error: null,
-              fixes: [],
-            },
-          ],
-        }
+        const progress = { offset: 2, sent: 6, speed: 1, phase: 'sending' as const }
+        state = { items: [desktopItem({ id: ids[0] as string, batchId: created.batch.id, ...progress })] }
         return { ok: true, batchId: created.batch.id, itemIds: ids, pageIndexes: [1] }
       },
       act: async (...args) => {
@@ -1452,20 +1356,14 @@ describe('桌面程序里的上传', () => {
     return { api, acts, push: (next: DesktopUploadState) => push?.(next) }
   }
 
-  const desktopTarget = {
-    kind: 'thread' as const,
-    title: null,
-    threadKey: 'new',
-    projectId: null,
-    selectionIds: ['a'.repeat(32)],
-  }
-  const desktopPairTarget = { ...desktopTarget, selectionIds: ['a'.repeat(32), 'b'.repeat(32)] }
+  const desktopTarget = { ...thread, threadKey: 'new' }
+  const desktopPairTarget = { ...desktopTarget, selectionIds: [idA, idB] }
 
   it.each([true, false])('准备素材库失败时尚未建批，桌面桥 %s', async (desktop) => {
     const { api } = fakeDesktop()
     const add = vi.spyOn(api, 'add')
     const ensure = vi.fn().mockRejectedValue(new Error('not ready'))
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop ? api : null, ensure })
+    const center = create({ desktop: desktop ? api : null, ensure })
     const target = desktopTarget
     await expect(center.submit([file('a', 7)], target)).rejects.toBeInstanceOf(UploadBatchNotCreated)
     expect(fetch).not.toHaveBeenCalled()
@@ -1473,10 +1371,7 @@ describe('桌面程序里的上传', () => {
   })
 
   it.each(['ensure', 'state'] as const)('桌面上传前的 %s 失联后解除等待，迟到不建批', async (step) => {
-    vi.useFakeTimers()
-    onTestFinished(() => {
-      vi.useRealTimers()
-    })
+    useFakeTimers()
     const { api } = fakeDesktop()
     const add = vi.spyOn(api, 'add')
     const wait = gate()
@@ -1487,7 +1382,7 @@ describe('桌面程序里的上传', () => {
     const ensure = async () => {
       if (step === 'ensure') await wait.promise
     }
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: api, ensure })
+    const center = create({ desktop: api, ensure })
     const result = center.submit([file('a', 7)], desktopTarget)
     const failed = expect(result).rejects.toBeInstanceOf(UploadBatchNotCreated)
     await vi.advanceTimersByTimeAsync(45_000)
@@ -1500,7 +1395,7 @@ describe('桌面程序里的上传', () => {
   it('旧桌面不接收会话文件，支持时才按新目标登记', async () => {
     const { api } = fakeDesktop()
     const add = vi.spyOn(api, 'add')
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
+    const center = create({ desktop: api })
     const target = desktopPairTarget
     const files = [file('a', 7), file('b', 8)]
     const first = center.submit(files, target)
@@ -1515,10 +1410,15 @@ describe('桌面程序里的上传', () => {
     expect(add.mock.calls[2]?.[2]).toEqual({ ...target, kind: 'thread-selection' })
   })
 
-  async function desktopHandoff() {
+  function fakeSocket() {
     vi.stubGlobal('window', new EventTarget())
     const socket = vi.spyOn(eventSocket, 'openEventSocket').mockReturnValue({ close: () => {} })
     onTestFinished(() => socket.mockRestore())
+    return socket
+  }
+
+  async function desktopHandoff() {
+    const socket = fakeSocket()
     const { api, push } = fakeDesktop()
     const center = new UploadCenter({ base: '/a/', desktop: api, ensure: async () => {} })
     const stop = center.watch()
@@ -1537,19 +1437,7 @@ describe('桌面程序里的上传', () => {
       batch.backend = 'desktop'
       batch.counts.total = batch.counts.queued = 1
       batch.bytes.total = 10
-      const item = {
-        id: `i${id}`,
-        batchId: id,
-        name: 'take.wav',
-        size: 10,
-        sent: 0,
-        offset: 0,
-        speed: null,
-        phase: 'pending' as const,
-        problem: null,
-        error: null,
-        fixes: [],
-      }
+      const item = desktopItem({ id: `i${id}`, batchId: id, name: 'take.wav' })
       api.add = async () => {
         started.resolve()
         await receipt.promise
@@ -1583,7 +1471,7 @@ describe('桌面程序里的上传', () => {
 
   it('桌面交接只等本次新增的同设备桌面批，旧批、其他设备、目标和页面批仍能接续', async () => {
     const { center, submit, state, announce } = await desktopHandoff()
-    const old = summary('old', { kind: 'library', projectId: null })
+    const old = summary('old', library)
     old.backend = 'desktop'
     old.counts.total = old.counts.queued = 1
     old.bytes.total = 10
@@ -1594,10 +1482,7 @@ describe('桌面程序里的上传', () => {
     announce({ ...batch, id: 'browser', backend: 'browser' })
     announce({ ...batch, id: 'different', bytes: { total: 12, received: 0 } })
     announce({ ...batch, id: 'project', target: { kind: 'library', projectId: 'prj' } })
-    const prompts = () =>
-      renderToStaticMarkup(createElement(UploadPanel, { center, labels: { deviceName: () => null } })).match(
-        /data-upload-reselect/g,
-      )
+    const prompts = () => panelHtml(center).match(/data-upload-reselect/g)
     expect(prompts()).toHaveLength(5)
     state.mockResolvedValue({ items: [item] })
     reply()
@@ -1691,22 +1576,9 @@ describe('桌面程序里的上传', () => {
       await pending.promise
       return { items: [] }
     }
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
+    const center = create({ desktop: api })
     const refresh = center.refresh()
-    const item = {
-      id: 'i',
-      batchId: 'b',
-      name: 'a',
-      size: 10,
-      sent: 5,
-      offset: 0,
-      speed: null,
-      phase: 'sending' as const,
-      problem: null,
-      error: null,
-      fixes: [],
-    }
-    push({ items: [item], canCancelBatchItem: true })
+    push({ items: [desktopItem({ id: 'i', batchId: 'b', sent: 5, phase: 'sending' })], canCancelBatchItem: true })
     await refresh
     pending.resolve()
     await settle()
@@ -1715,9 +1587,7 @@ describe('桌面程序里的上传', () => {
   })
 
   async function desktopPair() {
-    vi.stubGlobal('window', new EventTarget())
-    const socket = vi.spyOn(eventSocket, 'openEventSocket').mockReturnValue({ close: () => {} })
-    onTestFinished(() => socket.mockRestore())
+    const socket = fakeSocket()
     const desktop = fakeDesktop()
     const center = new UploadCenter({ base: '/a/', desktop: desktop.api, ensure: async () => {} })
     await fakeFetch('/a/api/upload-batches', {
@@ -1731,19 +1601,8 @@ describe('桌面程序里的上传', () => {
     const [batch] = [...batches.values()]
     Object.assign(batch, { backend: 'desktop', speed: 5, leased: true })
     await center.refresh()
-    const bridge = (item: Item, sent: number) => ({
-      id: item.id,
-      batchId: batch.id,
-      name: item.name,
-      size: item.size,
-      offset: 0,
-      sent,
-      speed: 2,
-      phase: sent ? ('sending' as const) : ('pending' as const),
-      problem: null,
-      error: null,
-      fixes: [],
-    })
+    const bridge = ({ id, name }: Item, sent: number) =>
+      desktopItem({ id, batchId: batch.id, name, sent, speed: 2, phase: sent ? 'sending' : 'pending' })
     const send = (...files: DesktopUploadState['items']) => desktop.push({ items: files, canCancelBatchItem: true })
     send(bridge(first, 6), bridge(removed, 0), bridge(tail, 0))
     await center.loadItems(batch.id)
@@ -1858,92 +1717,85 @@ describe('桌面程序里的上传', () => {
   })
 
   it('桌面暂停、掉线与重开面板按当前批次实际在送的时间估计，不从旧速度或重复快照计时', async () => {
-    vi.useFakeTimers()
-    try {
-      const desktop = fakeDesktop()
-      const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api })
-      const batch = summary('old', null)
-      batch.backend = 'desktop'
-      Object.assign(batch.counts, { total: 1, queued: 1 })
-      batch.bytes = { total: 100 * MB, received: 2 * MB }
-      batch.speed = MB
-      batches.set(batch.id, batch)
-      await center.refresh()
-      const totals = () => uploadTotals(center.snapshot().batches)
-      const eta = () => remainingSeconds(totals())
-      const send = (sent: number, phase: 'sending' | 'retrying' | 'reading' = 'sending') =>
-        desktop.push({
-          items: [
-            {
-              id: 'file',
-              name: 'a.mov',
-              batchId: batch.id,
-              size: batch.bytes.total,
-              offset: 2 * MB,
-              sent: sent * MB,
-              speed: 2 * MB,
-              phase,
-              problem: phase === 'retrying' ? 'offline' : null,
-              error: null,
-              fixes: [],
-            },
-          ],
-        })
-      send(2, 'reading')
-      expect(totals().speed).toBe(0)
-      vi.advanceTimersByTime(60_000)
-      send(3)
-      expect(totals().speed).toBe(2 * MB)
-      expect(eta()).toBeNull()
-      const close = center.watch()
-      await vi.advanceTimersByTimeAsync(10_000)
-      close()
-      send(23)
-      expect(eta()).toBe(49)
-      const reopen = center.watch()
-      await vi.advanceTimersByTimeAsync(0)
-      expect(eta()).toBe(49)
-      reopen()
-      batch.state = 'paused'
-      Object.assign(batch.counts, { paused: 1, queued: 0 })
-      await center.refresh()
-      expect(totals().speed).toBe(0)
-      expect(eta()).toBeNull()
-      vi.advanceTimersByTime(30_000)
-      batch.state = 'active'
-      Object.assign(batch.counts, { paused: 0, queued: 1 })
-      await center.refresh()
-      send(24)
-      expect(eta()).toBeNull()
-      vi.advanceTimersByTime(10_000)
-      send(44)
-      expect(eta()).toBe(49)
-      send(44, 'retrying')
-      expect(totals().speed).toBe(0)
-      expect(eta()).toBeNull()
-      vi.advanceTimersByTime(30_000)
-      send(45)
-      vi.advanceTimersByTime(10_000)
-      await center.refresh()
-      expect(eta()).toBeNull()
-      send(65)
-      expect(eta()).toBe(49)
-      vi.advanceTimersByTime(21_000)
-      await center.refresh()
-      expect(totals().speed).toBe(0)
-      expect(eta()).toBeNull()
-      vi.advanceTimersByTime(10_000)
-      send(66)
-      expect(eta()).toBeNull()
-    } finally {
-      vi.useRealTimers()
-    }
+    useFakeTimers()
+    const desktop = fakeDesktop()
+    const center = create({ desktop: desktop.api })
+    const batch = summary('old', null)
+    batch.backend = 'desktop'
+    Object.assign(batch.counts, { total: 1, queued: 1 })
+    batch.bytes = { total: 100 * MB, received: 2 * MB }
+    batch.speed = MB
+    batches.set(batch.id, batch)
+    await center.refresh()
+    const totals = () => uploadTotals(center.snapshot().batches)
+    const eta = () => remainingSeconds(totals())
+    const send = (sent: number, phase: 'sending' | 'retrying' | 'reading' = 'sending') =>
+      desktop.push({
+        items: [
+          desktopItem({
+            id: 'file',
+            batchId: batch.id,
+            size: batch.bytes.total,
+            offset: 2 * MB,
+            sent: sent * MB,
+            speed: 2 * MB,
+            phase,
+            problem: phase === 'retrying' ? 'offline' : null,
+          }),
+        ],
+      })
+    send(2, 'reading')
+    expect(totals().speed).toBe(0)
+    vi.advanceTimersByTime(60_000)
+    send(3)
+    expect(totals().speed).toBe(2 * MB)
+    expect(eta()).toBeNull()
+    const close = center.watch()
+    await vi.advanceTimersByTimeAsync(10_000)
+    close()
+    send(23)
+    expect(eta()).toBe(49)
+    const reopen = center.watch()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(eta()).toBe(49)
+    reopen()
+    batch.state = 'paused'
+    Object.assign(batch.counts, { paused: 1, queued: 0 })
+    await center.refresh()
+    expect(totals().speed).toBe(0)
+    expect(eta()).toBeNull()
+    vi.advanceTimersByTime(30_000)
+    batch.state = 'active'
+    Object.assign(batch.counts, { paused: 0, queued: 1 })
+    await center.refresh()
+    send(24)
+    expect(eta()).toBeNull()
+    vi.advanceTimersByTime(10_000)
+    send(44)
+    expect(eta()).toBe(49)
+    send(44, 'retrying')
+    expect(totals().speed).toBe(0)
+    expect(eta()).toBeNull()
+    vi.advanceTimersByTime(30_000)
+    send(45)
+    vi.advanceTimersByTime(10_000)
+    await center.refresh()
+    expect(eta()).toBeNull()
+    send(65)
+    expect(eta()).toBe(49)
+    vi.advanceTimersByTime(21_000)
+    await center.refresh()
+    expect(totals().speed).toBe(0)
+    expect(eta()).toBeNull()
+    vi.advanceTimersByTime(10_000)
+    send(66)
+    expect(eta()).toBeNull()
   })
 
   it('桌面桥仍在报发送进度，服务端校验和完成状态先到', async () => {
     const desktop = fakeDesktop()
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+    const center = create({ desktop: desktop.api })
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], library)
     const item = items.get(itemIds[0] as string) as Item
     const batch = batches.get(batchId) as UploadBatchSummary
     expect(panelText(center)).toContain('60%')
@@ -1980,18 +1832,13 @@ describe('桌面程序里的上传', () => {
     Object.assign(item, { state: 'uploading', offset: 5 })
     announce(batch)
     await center.loadItems(batch.id)
-    const hold = gate()
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
-      const before = await fakeFetch(String(url), init)
-      await hold.promise
-      return before
-    })
+    const { release } = holdNextReply()
     const old = center.loadItems(batch.id)
     Object.assign(item, { state: 'done', assetId: 'asset', offset: 10 })
     announce({ ...batch, state: 'done', counts: { ...batch.counts, done: 1, queued: 0 } })
     await settle()
     expect(center.snapshot().items[batch.id]?.[0]?.assetId).toBe('asset')
-    hold.resolve()
+    release()
     await old
     expect(center.snapshot().items[batch.id]?.[0]?.state).toBe('done')
   })
@@ -2000,12 +1847,9 @@ describe('桌面程序里的上传', () => {
     const { api } = fakeDesktop()
     const add = vi.spyOn(api, 'add')
     vi.spyOn(api, 'state').mockResolvedValue({ items: [], canUploadSelections: true, canCancelBatchItem: true })
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
+    const center = create({ desktop: api })
     const target = desktopPairTarget
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    onTestFinished(() => {
-      vi.useRealTimers()
-    })
+    useFakeTimers(onlyTimeouts)
     const hold = gate()
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       const response = await fakeFetch(String(url), init)
@@ -2033,13 +1877,10 @@ describe('桌面程序里的上传', () => {
   })
 
   it('页面代传按无进度时长让出队列，重查断点后只送余下的字节', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    onTestFinished(() => {
-      vi.useRealTimers()
-    })
+    useFakeTimers(onlyTimeouts)
     const { api } = fakeDesktop()
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
-    const submit = () => center.submit([file('a.mov', 10), file('b.png', 10)], { kind: 'library', projectId: null })
+    const center = create({ desktop: api })
+    const submit = () => center.submit([file('a.mov', 10), file('b.png', 10)], library)
     const first = await submit()
     const next = await submit()
     const item = items.get(first.itemIds[1] as string) as Item
@@ -2062,11 +1903,8 @@ describe('桌面程序里的上传', () => {
 
   it('有本机路径的交给桌面程序传，交回来的由页面传；暂停走桌面程序', async () => {
     const desktop = fakeDesktop()
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 10), file('b.png', 10)], {
-      kind: 'library',
-      projectId: null,
-    })
+    const center = create({ desktop: desktop.api })
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10), file('b.png', 10)], library)
     await settle()
     expect(patches.map((patch) => patch.id)).toEqual([itemIds[1]])
     const snapshot = center.snapshot()
@@ -2084,11 +1922,8 @@ describe('桌面程序里的上传', () => {
 
   it('桌面与页面同时传时只计一次服务端汇总，取消单件不影响另一连接的同名文件', async () => {
     const desktop = fakeDesktop()
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 10), file('b.png', 10), file('c.png', 10)], {
-      kind: 'library',
-      projectId: null,
-    })
+    const center = create({ desktop: desktop.api })
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10), file('b.png', 10), file('c.png', 10)], library)
     const batch = batches.get(batchId) as UploadBatchSummary
     batch.backend = 'desktop'
     const [native, page, done] = itemIds.map((id) => items.get(id as string) as Item)
@@ -2131,14 +1966,14 @@ describe('桌面程序里的上传', () => {
     onTestFinished(() => setAmbientLanguage('zh'))
     const desktop = fakeDesktop(false)
     const onCancelWarning = vi.fn()
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api, onCancelWarning })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+    const center = create({ desktop: desktop.api, onCancelWarning })
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], library)
     const itemId = itemIds[0] as string
     await center.loadItems(batchId)
     expect(await center.cancel({ batchId, itemId })).toBe(false)
     expect(center.snapshot().items[batchId]).toMatchObject([{ id: itemId }])
     expect(center.snapshot().local[itemId]?.phase).toBe('sending')
-    const html = renderToStaticMarkup(createElement(UploadPanel, { center, labels: { deviceName: () => null } }))
+    const html = panelHtml(center)
     expect(html).toContain('role="alert"')
     expect(html).toContain(language === 'zh' ? '仍可能上传' : 'may still upload')
     expect(html).toContain('data-upload-batch="active"')
@@ -2153,11 +1988,8 @@ describe('桌面程序里的上传', () => {
 
   it('旧桌面不能单件取消时，保留交给页面发送的文件', async () => {
     const { api } = fakeDesktop(false)
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 10), file('b.png', 10)], {
-      kind: 'library',
-      projectId: null,
-    })
+    const center = create({ desktop: api })
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10), file('b.png', 10)], library)
     await center.loadItems(batchId)
     const itemId = itemIds[1] as string
     expect(await center.cancel({ batchId, itemId })).toBe(false)
@@ -2171,8 +2003,8 @@ describe('桌面程序里的上传', () => {
     '只按明确回执处理原批次的明细和发送者 %s',
     async (result) => {
       const desktop = fakeDesktop()
-      const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api })
-      const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+      const center = create({ desktop: desktop.api })
+      const { batchId, itemIds } = await center.submit([file('a.mov', 10)], library)
       const itemId = itemIds[0] as string
       await center.loadItems(batchId)
       const pending = gate()
@@ -2205,19 +2037,14 @@ describe('桌面程序里的上传', () => {
 
   it('取消前发出的旧明细迟到，不能恢复已确认取消的条目', async () => {
     const { api, push } = fakeDesktop()
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+    const center = create({ desktop: api })
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], library)
     const stale = await api.state()
     await center.loadItems(batchId)
-    const hold = gate()
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
-      const before = await fakeFetch(String(url), init)
-      await hold.promise
-      return before
-    })
+    const { release } = holdNextReply()
     const pending = center.loadItems(batchId)
     expect(await center.cancel({ batchId, itemId: itemIds[0] as string })).toBe(true)
-    hold.resolve()
+    release()
     await pending
     await settle()
     push(stale)
@@ -2227,25 +2054,21 @@ describe('桌面程序里的上传', () => {
 
   it('桌面程序传完时素材插件正在重启、读不到：过一会儿再读，不留着没传完', async () => {
     const desktop = fakeDesktop()
-    const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api })
-    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+    const center = create({ desktop: desktop.api })
+    const { batchId, itemIds } = await center.submit([file('a.mov', 10)], library)
     await settle()
     await center.loadItems(batchId)
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      const item = items.get(itemIds[0] as string) as Item
-      item.state = 'done'
-      item.offset = 10
-      vi.mocked(fetch).mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')))
-      desktop.push({ items: [] })
-      await vi.advanceTimersByTimeAsync(0)
-      expect(center.snapshot().items[batchId]?.[0]?.state).toBe('queued')
-      vi.mocked(fetch).mockImplementation((url, init) => fakeFetch(String(url), init))
-      await vi.advanceTimersByTimeAsync(5_000)
-      expect(center.snapshot().items[batchId]?.[0]?.state).toBe('done')
-    } finally {
-      vi.useRealTimers()
-    }
+    useFakeTimers(onlyTimeouts)
+    const item = items.get(itemIds[0] as string) as Item
+    item.state = 'done'
+    item.offset = 10
+    vi.mocked(fetch).mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')))
+    desktop.push({ items: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(center.snapshot().items[batchId]?.[0]?.state).toBe('queued')
+    vi.mocked(fetch).mockImplementation((url, init) => fakeFetch(String(url), init))
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(center.snapshot().items[batchId]?.[0]?.state).toBe('done')
   })
 })
 
@@ -2278,36 +2101,23 @@ describe('刷新后按存下的句柄接着传', () => {
     const handles = memoryHandles()
     const picked = file('a.mov', 10)
     const root = fileHandle(picked, 'granted')
-    const first = new UploadCenter({ base: '/a/', live: false, handles })
-    const { batchId } = await first.submit([{ ...picked, root }], { kind: 'library', projectId: null })
+    const first = create({ handles })
+    const { batchId } = await first.submit([{ ...picked, root }], library)
     expect(await handles.get(batchId)).toEqual([root])
-    const second = new UploadCenter({ base: '/a/', live: false, handles })
+    const second = create({ handles })
     await second.refresh()
     expect(second.snapshot().resumable).toEqual([batchId])
-    const claims: unknown[] = []
-    vi.mocked(fetch).mockImplementation((url, init) => {
-      if (String(url).endsWith('/claim')) {
-        claims.push(JSON.parse(String(init?.body)))
-        return reply({ matches: [...items.values()] })
-      }
-      return fakeFetch(String(url), init)
-    })
+    const claims = matchClaims(() => [...items.values()])
     expect(await second.resumeSaved(batchId)).toEqual({ ok: true, matched: 1 })
     expect(claims).toHaveLength(1)
   })
 
   it('重选时对不上的单独列出、不送；移除后不再列', async () => {
-    const first = new UploadCenter({ base: '/a/', live: false })
-    const { batchId, itemIds } = await first.submit([file('a.mov', 10), file('b.mov', 20)], {
-      kind: 'library',
-      projectId: null,
-    })
-    const fresh = new UploadCenter({ base: '/a/', live: false })
+    const first = create()
+    const { batchId, itemIds } = await first.submit([file('a.mov', 10), file('b.mov', 20)], library)
+    const fresh = create()
     await fresh.refresh()
-    vi.mocked(fetch).mockImplementation((url, init) => {
-      if (String(url).endsWith('/claim')) return reply({ matches: [items.get(itemIds[0] as string), null] })
-      return fakeFetch(String(url), init)
-    })
+    matchClaims(() => [items.get(itemIds[0] as string), null])
     const changed = file('b.mov', 21)
     expect(await fresh.resumeWith(batchId, [file('a.mov', 10), changed])).toBe(1)
     expect(panelText(fresh)).toContain('b.mov')
@@ -2319,23 +2129,17 @@ describe('刷新后按存下的句柄接着传', () => {
   it('不给读：回 ok: false，退回重新选择', async () => {
     const handles = memoryHandles()
     const picked = file('a.mov', 10)
-    const center = new UploadCenter({ base: '/a/', live: false, handles })
-    const { batchId } = await center.submit([{ ...picked, root: fileHandle(picked, 'denied') }], {
-      kind: 'library',
-      projectId: null,
-    })
-    const fresh = new UploadCenter({ base: '/a/', live: false, handles })
+    const center = create({ handles })
+    const { batchId } = await center.submit([{ ...picked, root: fileHandle(picked, 'denied') }], library)
+    const fresh = create({ handles })
     expect(await fresh.resumeSaved(batchId)).toEqual({ ok: false })
   })
 
   it('这一批传完就删掉存下的句柄', async () => {
     const handles = memoryHandles()
     const picked = file('a.mov', 10)
-    const center = new UploadCenter({ base: '/a/', live: false, handles })
-    const { batchId } = await center.submit([{ ...picked, root: fileHandle(picked, 'granted') }], {
-      kind: 'library',
-      projectId: null,
-    })
+    const center = create({ handles })
+    const { batchId } = await center.submit([{ ...picked, root: fileHandle(picked, 'granted') }], library)
     batches.delete(batchId)
     await center.refresh()
     await settle()
@@ -2346,22 +2150,21 @@ describe('刷新后按存下的句柄接着传', () => {
 
 it('按原授权和选择一次取回本设备本会话的明细，不带进旧批、旁件或其他设备，不接手发送', async () => {
   const projectId = 'remote~peer_one~p'
-  const center = new UploadCenter({ base: '/a/', live: false, remote: { projectId, check: async () => 'current' } })
-  const selected = 'b'.repeat(32)
+  const center = create({ remote: { projectId, check: async () => 'current' } })
+  const selected = idB
   const target = {
+    ...thread,
     kind: 'thread-selection',
     projectId: 'p',
-    threadKey: 't',
-    title: null,
     grantGeneration: 2,
-    selectionIds: ['a'.repeat(32), selected],
+    selectionIds: [idA, selected],
   }
   const list = [
     summary('match', target),
     summary('other', { ...target, threadKey: 'other' }),
     summary('wrong', { ...target, projectId: 'other' }),
     summary('generation', { ...target, grantGeneration: 1 }),
-    summary('same-id', { ...target, selectionIds: ['c'.repeat(32)] }),
+    summary('same-id', { ...target, selectionIds: [idC] }),
     summary('legacy', { ...target, kind: 'thread', selectionIds: undefined }),
     { ...summary('device', target), deviceId: 'other' },
   ]
@@ -2394,18 +2197,9 @@ it('按原授权和选择一次取回本设备本会话的明细，不带进旧�
 })
 
 it.each(['grant', 'list', 'details'])('恢复等待 %s 时旧授权关闭，停止后续请求且不写回', async (stage) => {
-  const target = {
-    kind: 'thread-selection',
-    projectId: 'p',
-    threadKey: 't',
-    title: null,
-    grantGeneration: 2,
-    selectionIds: ['a'.repeat(32)],
-  }
+  const target = { ...thread, kind: 'thread-selection', projectId: 'p', grantGeneration: 2 }
   let live = true
-  const center = new UploadCenter({
-    base: '/a/',
-    live: false,
+  const center = create({
     remote: {
       projectId: 'remote~peer_one~p',
       check: async () => {

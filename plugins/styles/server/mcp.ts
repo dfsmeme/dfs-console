@@ -20,8 +20,8 @@ import {
   TURN_THREAD_HEADER,
 } from '@dfs/contracts'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { answerMcp, errorResult, jsonResult } from '@dfs/plugin-server/mcp'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
   CallToolRequestSchema,
   type CallToolResult,
@@ -279,14 +279,6 @@ export interface CallContext {
 
 type Content = CallToolResult['content'][number]
 
-function errorResult(message: string): CallToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
-}
-
-function json(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
-}
-
 function text(value: string): Content {
   return { type: 'text', text: value }
 }
@@ -294,7 +286,7 @@ function text(value: string): Content {
 function saved(result: StyleResult, created = false): CallToolResult {
   if (result.ok) {
     const { id, name, brand, version } = result.style
-    const body = json({ ok: true, id, name, brand, version, link: styleLink(id) })
+    const body = jsonResult({ ok: true, id, name, brand, version, link: styleLink(id) })
     return created ? { ...body, _meta: createdMeta([{ window: STYLES_PLUGIN_ID, params: { style: id } }]) } : body
   }
   if (result.reason === 'stale') {
@@ -427,7 +419,7 @@ function listStyles(deps: McpDeps) {
   const imports = drafts
     .briefs('import')
     .map((draft) => ({ id: draft.id, name: draft.name, curating: CURATING_NOTE(), link: styleLink(draft.id) }))
-  return json({ styles: [...styles, ...imports] })
+  return jsonResult({ styles: [...styles, ...imports] })
 }
 
 export async function callTool(
@@ -458,7 +450,7 @@ export async function callTool(
   const draft = style ? null : deps.drafts.detail(id)
   if (!style && !draft) return errorResult(say().k36(id))
   if (draft && name === GET_STYLE)
-    return json({
+    return jsonResult({
       id,
       name: draft.name,
       curating: CURATING_NOTE(),
@@ -478,7 +470,7 @@ export async function callTool(
     if (name === LIST_MATERIALS) {
       const dir = typeof fields.dir === 'string' ? fields.dir.trim().replace(/^\/+|\/+$/g, '') : ''
       const files = source.list().filter((file) => !dir || file.path.startsWith(`${dir}/`))
-      return json({
+      return jsonResult({
         id,
         ...(version === null ? {} : { version }),
         ...(fields.originals === true ? { originals: true } : {}),
@@ -524,7 +516,7 @@ function nameOf(sections: readonly SectionInfo[]) {
 
 async function listVersions(deps: McpDeps, style: StyleDetail): Promise<CallToolResult> {
   const sectionName = nameOf(await sectionsOf(deps, style))
-  return json({
+  return jsonResult({
     id: style.id,
     name: style.name,
     versions: (deps.library.history(style.id) ?? []).map((entry) => ({
@@ -562,7 +554,7 @@ async function compareVersions(
       return errorResult(only ? say().k23(path, only) : say().k22(path))
     }
     if (!isText(old) || !isText(next)) return errorResult(say().k21(path))
-    if (old.hash === next.hash) return json({ path, from, to, same: true })
+    if (old.hash === next.hash) return jsonResult({ path, from, to, same: true })
     const diff = unifiedDiff(path, textOf(deps, old), textOf(deps, next), labels[0], labels[1])
     if (diff === null) return errorResult(say().k20)
     const page = Number.isInteger(fields.page) && (fields.page as number) > 0 ? (fields.page as number) : 1
@@ -588,7 +580,7 @@ async function compareVersions(
   const oldExamples = new Map(before.examples.map((example) => [example.id, example]))
   const newExamples = new Map(after.examples.map((example) => [example.id, example]))
   const materials = deps.library.compare(style.id, from, to) ?? { added: [], removed: [], changed: [] }
-  return json({
+  return jsonResult({
     id: style.id,
     from,
     to,
@@ -686,7 +678,7 @@ async function getStyle(deps: McpDeps, style: StyleDetail): Promise<CallToolResu
     images.push(text(say().k15(index + 1, item.caption || item.name, item.id)))
     images.push({ type: 'image', data: image.bytes.toString('base64'), mimeType: image.mimeType })
   }
-  const content = json(body).content
+  const content = jsonResult(body).content
   return { content: images.length ? [...content, text(LOOK_IMAGES_NOTE()), ...images] : content }
 }
 
@@ -715,7 +707,7 @@ async function getUsage(deps: McpDeps, style: StyleDetail, wanted: string | null
   }
   const overview = sections.find((section) => section.id === STYLE_OVERVIEW)
   const withOverview = wanted && wanted !== STYLE_OVERVIEW && overview && style.sections[STYLE_OVERVIEW]?.trim()
-  return json({
+  return jsonResult({
     id: style.id,
     name: style.name,
     version: style.version,
@@ -739,7 +731,7 @@ async function readMaterial(deps: McpDeps, source: FileSource, fields: Record<st
   const head = { path: file.path, kind: file.kind, size: file.size }
   if (file.kind === 'image' || file.kind === 'video' || file.kind === 'audio')
     return { content: await mediaContent(deps, file, head) }
-  return json({ ...head, note: say().k11 })
+  return jsonResult({ ...head, note: say().k11 })
 }
 
 async function copyMaterial(
@@ -777,7 +769,7 @@ async function copyMaterial(
   try {
     const report = await copyIntoProject(projectDir, items, fields.overwrite === true)
     if (report.conflicts.length) return errorResult(say().k95(report.conflicts.join(say().k6)))
-    return json({ ok: true, copied: report.copied, unchanged: report.same })
+    return jsonResult({ ok: true, copied: report.copied, unchanged: report.same })
   } catch (error) {
     return errorResult(say().k5((error as Error).message))
   }
@@ -833,16 +825,6 @@ export function createMcpHandler(deps: McpDeps, version = '0.0.0') {
     server.setRequestHandler(CallToolRequestSchema, async (call) =>
       callTool(deps, call.params.name, call.params.arguments, context),
     )
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    })
-    await server.connect(transport)
-    try {
-      return await transport.handleRequest(request)
-    } finally {
-      await transport.close().catch(() => {})
-      await server.close().catch(() => {})
-    }
+    return answerMcp(server, request)
   }
 }

@@ -23,13 +23,17 @@
     "zh": "0fc454844ae95697",
     "en": "396e0ce373e89910"
   },
+  "server/agent-text/codex-plugin/guide.ts": {
+    "zh": "8fcdcaec8b98cc9a",
+    "en": "225f12dfc147b004"
+  },
   "server/agent-text/codex-plugin/skills.ts": {
-    "zh": "9d8412c30b93d5e4",
-    "en": "17b74e2c4c0380d1"
+    "zh": "3a9366e3d615b7b2",
+    "en": "d77d7bf564185fcb"
   },
   "server/agent-text/codex-plugin/tools.ts": {
-    "zh": "3851b695971e0795",
-    "en": "29d75840407fc597"
+    "zh": "0a59e1f5c9afdfb5",
+    "en": "19d5ac61d06bf151"
   },
   "server/agent-text/orchestrator/orchestrator.ts": {
     "zh": "0f44ca9e24c143f4",
@@ -48,8 +52,8 @@
     "en": "cfeb94283bd758aa"
   },
   "server/agent-text/threads/asset-cards.ts": {
-    "zh": "04ed496af026c220",
-    "en": "0e6c6ca97d80acee"
+    "zh": "749ba0e67f112ef7",
+    "en": "494d56d51c775091"
   },
   "server/agent-text/threads/conversations.ts": {
     "zh": "8487487b928e2743",
@@ -64,8 +68,8 @@
     "en": "236d564895fe6859"
   },
   "web/src/agent-text/codex-selection.ts": {
-    "zh": "113fdf6c126e494d",
-    "en": "99097be29ea70511"
+    "zh": "be4fa9d3ab8f7120",
+    "en": "4d18feed5722f449"
   },
   "web/src/agent-text/lib/review.ts": {
     "zh": "d61b9bd2e49693c4",
